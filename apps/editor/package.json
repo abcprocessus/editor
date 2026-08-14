@@ -9,6 +9,7 @@
     "start": "next start",
     "lint": "biome lint",
     "check-types": "next typegen && tsc --noEmit",
+    "sync:catalog": "node scripts/sync-catalog-cron.mjs",
     "test": "bun test lib"
   },
   "dependencies": {
