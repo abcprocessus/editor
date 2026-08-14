@@ -5,7 +5,13 @@ import {
   type WallNode,
   WindowNode,
 } from '@pascal-app/core'
-import { insertModule } from './module-factory'
+import {
+  insertModule,
+  MODULE_ADOPTION_EPS,
+  type PlanRect,
+  polygonBounds,
+  rectContains,
+} from './module-factory'
 
 /** POC pricing — the single place the demo constants live (BYN). */
 export const POC_PRICES_BYN = {
@@ -197,10 +203,48 @@ export function applyPocConfig(config: PocConfig): { modules: number; windows: n
   }
 
   const scene = useScene.getState()
-  const staleWallIds = Object.values(scene.nodes)
-    .filter((node) => moduleIdOf(node) !== null)
+  const staleWalls = Object.values(scene.nodes).filter(
+    (node): node is WallNode => moduleIdOf(node) !== null,
+  )
+  // Deleting walls does NOT retire the auto-generated room slab/ceiling, so
+  // sweep every polygon node sitting inside a stale module footprint too —
+  // the same containment rule `restoreModuleSessionGroups` uses for adoption.
+  const mergedRects = new Map<string, PlanRect>()
+  for (const wall of staleWalls) {
+    const moduleId = moduleIdOf(wall)
+    if (!moduleId) continue
+    const halfThickness = (wall.thickness ?? 0.1) / 2
+    const rect: PlanRect = {
+      minX: Math.min(wall.start[0], wall.end[0]) - halfThickness,
+      maxX: Math.max(wall.start[0], wall.end[0]) + halfThickness,
+      minZ: Math.min(wall.start[1], wall.end[1]) - halfThickness,
+      maxZ: Math.max(wall.start[1], wall.end[1]) + halfThickness,
+    }
+    const merged = mergedRects.get(moduleId)
+    mergedRects.set(
+      moduleId,
+      merged
+        ? {
+            minX: Math.min(merged.minX, rect.minX),
+            maxX: Math.max(merged.maxX, rect.maxX),
+            minZ: Math.min(merged.minZ, rect.minZ),
+            maxZ: Math.max(merged.maxZ, rect.maxZ),
+          }
+        : rect,
+    )
+  }
+  const stalePolygonIds = Object.values(scene.nodes)
+    .filter((node) => {
+      if (!node || node.type === 'wall') return false
+      const bounds = polygonBounds(node)
+      if (!bounds) return false
+      return [...mergedRects.values()].some((rect) =>
+        rectContains(rect, bounds, MODULE_ADOPTION_EPS),
+      )
+    })
     .map((node) => node.id as AnyNodeId)
-  if (staleWallIds.length > 0) scene.deleteNodes(staleWallIds)
+  const staleIds = [...staleWalls.map((wall) => wall.id as AnyNodeId), ...stalePolygonIds]
+  if (staleIds.length > 0) scene.deleteNodes(staleIds)
 
   let createdModules = 0
   let createdWindows = 0

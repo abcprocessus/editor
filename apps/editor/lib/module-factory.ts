@@ -35,7 +35,7 @@ const PLACEMENT_MARGIN = 0.75
 /** Bail-out for the free-spot scan — beyond this we place at the last candidate anyway. */
 const MAX_PLACEMENT_ATTEMPTS = 32
 
-type PlanRect = { minX: number; minZ: number; maxX: number; maxZ: number }
+export type PlanRect = { minX: number; minZ: number; maxX: number; maxZ: number }
 
 function rectsOverlap(a: PlanRect, b: PlanRect): boolean {
   return a.minX < b.maxX && a.maxX > b.minX && a.minZ < b.maxZ && a.maxZ > b.minZ
@@ -151,9 +151,9 @@ export function insertModule(options: ModuleFactoryOptions = {}): AnyNodeId[] | 
 }
 
 /** Containment slack when matching a room slab/ceiling to a module footprint. */
-const MODULE_ADOPTION_EPS = 0.05
+export const MODULE_ADOPTION_EPS = 0.05
 
-function polygonBounds(node: AnyNode): PlanRect | null {
+export function polygonBounds(node: AnyNode): PlanRect | null {
   const polygon = (node as { polygon?: unknown }).polygon
   if (!Array.isArray(polygon) || polygon.length < 3) return null
   let minX = Number.POSITIVE_INFINITY
@@ -172,7 +172,7 @@ function polygonBounds(node: AnyNode): PlanRect | null {
   return Number.isFinite(minX) ? { minX, minZ, maxX, maxZ } : null
 }
 
-function rectContains(outer: PlanRect, inner: PlanRect, eps: number): boolean {
+export function rectContains(outer: PlanRect, inner: PlanRect, eps: number): boolean {
   return (
     inner.minX >= outer.minX - eps &&
     inner.maxX <= outer.maxX + eps &&
