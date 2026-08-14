@@ -20,6 +20,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/toolbar-tooltip'
+import { insertModule } from '@/lib/module-factory'
 import { cn } from '@/lib/utils'
 
 /**
@@ -72,6 +73,9 @@ const BASE_BUILD_TYPES: BuildType[] = [
   { id: 'column', label: 'Column', iconSrc: '/icons/column.webp', kind: 'column' },
   { id: 'shelf', label: 'Shelf', iconSrc: '/icons/shelf.webp', kind: 'shelf' },
   { id: 'spawn', label: 'Spawn Point', iconSrc: '/icons/spawn-point.webp', kind: 'spawn' },
+  // One-shot factory tile — inserts a 6×3 m container module (4 connected
+  // walls; slab + ceiling follow via space detection) instead of arming a tool.
+  { id: 'module', label: 'Module 6×3', iconSrc: '/icons/cube.webp' },
   // Group tile — no tool of its own; opens the MEP sub-grid below (like Roof).
   { id: 'mep', label: 'MEP', iconSrc: '/icons/HVAC.webp' },
   { id: 'painting', label: 'Painting', iconSrc: '/icons/paint.webp', mode: 'material-paint' },
@@ -262,6 +266,9 @@ export function BuildTab() {
 
   const isTypeActive = (type: BuildType) => {
     if (type.mode) return mode === type.mode
+    // One-shot action tile — never stays lit (and must not match an armed
+    // `tool === undefined` state via its own undefined `kind`).
+    if (type.id === 'module') return false
     if (type.id === 'mep') return isMepActive
     if (type.id === 'roof')
       return mode === 'build' && (activeTool === 'roof' || isRoofFeatureActive)
@@ -273,6 +280,10 @@ export function BuildTab() {
       activatePaintMode()
     } else if (type.mode === 'terrain-sculpt') {
       activateTerrainSculptMode()
+    } else if (type.id === 'module') {
+      // One-shot insert, not a tool: drop a 6×3 m module at a free spot near
+      // the origin. The factory selects + session-groups the new walls.
+      insertModule()
     } else if (type.id === 'mep') {
       // MEP is a group tile: arm its first tool so a usable tool is active
       // (and we leave any prior paint mode), then reveal the MEP sub-grid.
