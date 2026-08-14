@@ -1,0 +1,507 @@
+'use client'
+
+// Node registry bootstrap is loaded once at the root via `<ClientBootstrap>`
+// in `app/layout.tsx` — no per-page side-effect import here.
+import {
+  initSpaceDetectionSync,
+  initSpatialGridSync,
+  sceneRegistry,
+  spatialGridManager,
+  useScene,
+} from '@pascal-app/core'
+import {
+  applySceneGraphToEditor,
+  loadSceneFromLocalStorage,
+  saveSceneToLocalStorage,
+  useEditor,
+} from '@pascal-app/editor'
+import { Viewer } from '@pascal-app/viewer'
+import { OrbitControls } from '@react-three/drei'
+import { useThree } from '@react-three/fiber'
+import { Boxes, LayoutGrid, Minus, Package, Paintbrush, Plus, Ruler, X } from 'lucide-react'
+import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Vector3 } from 'three'
+import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
+import {
+  addClientModule,
+  applyFacadeColor,
+  clientAreaM2,
+  type ClientPanelId,
+  currentFacadeColorId,
+  FACADE_COLORS,
+  MODULE_SIZE_PRESETS,
+  type ModuleSizePresetId,
+  removeClientModule,
+  useClientMode,
+} from '@/lib/client-mode'
+import { listPocModules, pocStats } from '@/lib/poc-config'
+import { cn } from '@/lib/utils'
+
+const AUTOSAVE_DEBOUNCE_MS = 800
+
+function formatNumber(value: number): string {
+  return value.toLocaleString('ru-RU', { maximumFractionDigits: 1 })
+}
+
+function pluralRu(count: number, one: string, few: string, many: string): string {
+  const mod10 = count % 10
+  const mod100 = count % 100
+  if (mod10 === 1 && mod100 !== 11) return one
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few
+  return many
+}
+
+/**
+ * `?disable=postFx` is read at post-processing module load, so it only takes
+ * full effect on a page load; mirroring it into the live prop keeps the flag
+ * honest across client-side navigations.
+ */
+function isLightPreviewQuery(searchParams: URLSearchParams): boolean {
+  const disable = searchParams.get('disable') ?? ''
+  return disable.split(',').some((part) => part.trim() === 'postFx')
+}
+
+/**
+ * Orbit/zoom for client mode. The editor injects its own camera controls into
+ * `<Viewer>`; a bare viewer has only a static camera looking down −Z, so
+ * without this rig the house sits off-screen and the canvas reads as empty.
+ * Auto-frames the module bounds whenever the footprint changes (add/remove
+ * module), preserving the user's current orbit direction.
+ */
+function ClientCameraRig() {
+  const controlsRef = useRef<OrbitControlsImpl | null>(null)
+  const camera = useThree((s) => s.camera)
+  const invalidate = useThree((s) => s.invalidate)
+  const nodes = useScene((s) => s.nodes)
+
+  const frame = useMemo(() => {
+    const modules = listPocModules(nodes)
+    if (modules.length === 0) return null
+    let minX = Number.POSITIVE_INFINITY
+    let minZ = Number.POSITIVE_INFINITY
+    let maxX = Number.NEGATIVE_INFINITY
+    let maxZ = Number.NEGATIVE_INFINITY
+    for (const module of modules) {
+      minX = Math.min(minX, module.rect.minX)
+      maxX = Math.max(maxX, module.rect.maxX)
+      minZ = Math.min(minZ, module.rect.minZ)
+      maxZ = Math.max(maxZ, module.rect.maxZ)
+    }
+    return {
+      centerX: (minX + maxX) / 2,
+      centerZ: (minZ + maxZ) / 2,
+      sizeM: Math.max(maxX - minX, maxZ - minZ),
+    }
+  }, [nodes])
+
+  const frameKey = frame
+    ? `${frame.centerX.toFixed(2)}|${frame.centerZ.toFixed(2)}|${frame.sizeM.toFixed(2)}`
+    : 'empty'
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: frameKey is the memoized frame's identity — reframe only when the footprint actually changes.
+  useEffect(() => {
+    const target = frame
+      ? new Vector3(frame.centerX, 1.2, frame.centerZ)
+      : new Vector3(0, 1.2, 0)
+    const distance = frame ? Math.min(90, Math.max(14, frame.sizeM * 1.9)) : 20
+    const controls = controlsRef.current
+    const currentOffset = controls ? camera.position.clone().sub(controls.target) : null
+    const direction =
+      currentOffset && currentOffset.lengthSq() > 0.01
+        ? currentOffset.normalize()
+        : new Vector3(1, 0.75, 1).normalize()
+    camera.position.copy(target.clone().add(direction.multiplyScalar(distance)))
+    if (controls) {
+      controls.target.copy(target)
+      controls.update()
+    } else {
+      camera.lookAt(target)
+    }
+    invalidate()
+  }, [frameKey, camera, invalidate])
+
+  return (
+    <OrbitControls
+      enableDamping={false}
+      enablePan={false}
+      makeDefault
+      maxDistance={140}
+      maxPolarAngle={Math.PI * 0.49}
+      minDistance={5}
+      ref={controlsRef}
+    />
+  )
+}
+
+const PANEL_BUTTONS: { id: ClientPanelId; label: string; icon: typeof Ruler }[] = [
+  { id: 'size', label: 'Размер', icon: Ruler },
+  { id: 'modules', label: 'Модули', icon: Boxes },
+  { id: 'layout', label: 'Планировка', icon: LayoutGrid },
+  { id: 'facade', label: 'Внешний вид', icon: Paintbrush },
+  { id: 'equipment', label: 'Комплектация', icon: Package },
+]
+
+const PANEL_TITLES: Record<ClientPanelId, string> = {
+  size: 'Размер модуля',
+  modules: 'Модули',
+  layout: 'Планировка',
+  facade: 'Внешний вид',
+  equipment: 'Комплектация',
+}
+
+/**
+ * CLIENT MODE — «LEGO, а не CAD». Full-viewport 3D of the customer's house
+ * (the same localStorage scene the technical editor at `/` works on) with no
+ * editor chrome: a summary bar, five big configurator buttons, and simple
+ * panels on top of a plain `<Viewer>`. Orbit/zoom come from the viewer's own
+ * camera; `selectionManager="custom"` with no children means clicks select
+ * nothing.
+ */
+export function ClientMode() {
+  const searchParams = useSearchParams()
+  const lightPreview = isLightPreviewQuery(searchParams)
+  const [loaded, setLoaded] = useState(false)
+  const [offerOpen, setOfferOpen] = useState(false)
+
+  // The editor runtime the `<Editor>` component would normally own: spatial
+  // grid (wall insertion queries it) + space detection (auto slab/ceiling for
+  // closed wall loops). Mounted before the scene loads, same as `<Editor>`.
+  useEffect(() => {
+    const unsubscribeSpatialGrid = initSpatialGridSync()
+    const unsubscribeSpaceDetection = initSpaceDetectionSync(useScene, useEditor)
+    return () => {
+      unsubscribeSpatialGrid()
+      unsubscribeSpaceDetection?.()
+      spatialGridManager.clear()
+    }
+  }, [])
+
+  // POC debug handle — scripted E2E checks peek at the registered scene
+  // groups. Dev-only; stripped from production bundles.
+  useEffect(() => {
+    if (process.env.NODE_ENV === 'production') return
+    ;(window as unknown as Record<string, unknown>).__clientDebug = { sceneRegistry, useScene }
+  }, [])
+
+  // Load the shared localStorage scene (the technical editor's autosave), then
+  // keep writing changes back so both modes stay on the same house.
+  useEffect(() => {
+    applySceneGraphToEditor(loadSceneFromLocalStorage())
+    setLoaded(true)
+  }, [])
+
+  useEffect(() => {
+    if (!loaded) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const unsubscribe = useScene.subscribe((state, previous) => {
+      if (
+        state.nodes === previous.nodes &&
+        state.materials === previous.materials &&
+        state.collections === previous.collections
+      ) {
+        return
+      }
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        const { nodes, rootNodeIds, collections, materials, installedPlugins } =
+          useScene.getState()
+        saveSceneToLocalStorage({
+          nodes,
+          rootNodeIds: rootNodeIds as string[],
+          collections,
+          materials,
+          installedPlugins,
+        })
+      }, AUTOSAVE_DEBOUNCE_MS)
+    })
+    return () => {
+      clearTimeout(timer)
+      unsubscribe()
+    }
+  }, [loaded])
+
+  const nodes = useScene((s) => s.nodes)
+  const stats = useMemo(() => pocStats(nodes), [nodes])
+  const areaM2 = useMemo(() => clientAreaM2(nodes), [nodes])
+  const activePanel = useClientMode((s) => s.activePanel)
+  const togglePanel = useClientMode((s) => s.togglePanel)
+  const setActivePanel = useClientMode((s) => s.setActivePanel)
+
+  return (
+    <div className="relative h-screen w-screen overflow-hidden bg-background">
+      <div className="absolute inset-0">
+        {loaded && (
+          <Viewer
+            defaultRender={{ shading: 'solid' }}
+            disablePostFx={lightPreview}
+            selectionManager="custom"
+          >
+            <ClientCameraRig />
+          </Viewer>
+        )}
+      </div>
+
+      <div className="pointer-events-none absolute top-3 right-3 left-3 z-40 flex items-start justify-between gap-2">
+        <div className="pointer-events-auto rounded-full border border-border/60 bg-background/90 px-4 py-1.5 shadow-sm backdrop-blur">
+          <span className="font-semibold text-sm">Ваш дом</span>
+          <span className="ml-2 text-muted-foreground text-xs">конфигуратор</span>
+        </div>
+        <Link
+          className="pointer-events-auto rounded-full border border-border/60 bg-background/90 px-3 py-1.5 text-muted-foreground text-xs shadow-sm backdrop-blur hover:text-foreground"
+          href="/"
+        >
+          Режим специалиста
+        </Link>
+      </div>
+
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 flex flex-col items-center gap-2 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        {activePanel && (
+          <ClientPanel onClose={() => setActivePanel(null)} panel={activePanel} />
+        )}
+
+        <div className="pointer-events-auto grid w-full max-w-xl grid-cols-5 gap-1.5 sm:gap-2">
+          {PANEL_BUTTONS.map(({ id, label, icon: Icon }) => (
+            <button
+              className={cn(
+                'flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border border-border/60 bg-background/90 px-1 py-2 shadow-sm backdrop-blur transition-colors hover:bg-accent/40',
+                activePanel === id && 'border-primary bg-accent',
+              )}
+              data-testid={`client-tab-${id}`}
+              key={id}
+              onClick={() => togglePanel(id)}
+              type="button"
+            >
+              <Icon className="h-5 w-5" />
+              <span className="font-medium text-[10px] leading-tight sm:text-xs">{label}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="pointer-events-auto flex w-full max-w-xl flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-2xl border border-border/60 bg-background/95 px-4 py-3 shadow-xl backdrop-blur">
+          <div className="min-w-0 text-sm" data-testid="client-summary">
+            <span className="font-semibold">Ваш дом:</span>{' '}
+            <span className="whitespace-nowrap">{formatNumber(areaM2)} м²</span>
+            <span className="text-muted-foreground"> · </span>
+            <span className="whitespace-nowrap">
+              {stats.modules} {pluralRu(stats.modules, 'модуль', 'модуля', 'модулей')}
+            </span>
+            <span className="text-muted-foreground"> · </span>
+            <span className="whitespace-nowrap font-semibold">
+              от {stats.priceByn.toLocaleString('ru-RU')} BYN
+            </span>
+          </div>
+          <button
+            className="rounded-xl bg-primary px-4 py-2.5 font-semibold text-primary-foreground text-sm shadow-sm transition-colors hover:bg-primary/90"
+            data-testid="client-offer"
+            onClick={() => setOfferOpen(true)}
+            type="button"
+          >
+            Получить предложение
+          </button>
+        </div>
+      </div>
+
+      {offerOpen && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded-2xl border border-border bg-background p-6 text-center shadow-2xl">
+            <h2 className="font-semibold text-lg">Заявка — скоро</h2>
+            <p className="mt-2 text-muted-foreground text-sm">
+              Здесь будет форма заявки: менеджер получит вашу конфигурацию и подготовит точный
+              расчёт.
+            </p>
+            <button
+              className="mt-4 w-full rounded-xl border border-border bg-accent px-4 py-2.5 font-medium text-sm hover:bg-accent/80"
+              onClick={() => setOfferOpen(false)}
+              type="button"
+            >
+              Понятно
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ClientPanel({ panel, onClose }: { panel: ClientPanelId; onClose: () => void }) {
+  return (
+    <div className="pointer-events-auto w-full max-w-xl rounded-2xl border border-border/60 bg-background/95 shadow-xl backdrop-blur">
+      <div className="flex items-center justify-between border-border/60 border-b px-4 py-2.5">
+        <h2 className="font-semibold text-sm">{PANEL_TITLES[panel]}</h2>
+        <button
+          aria-label="Закрыть"
+          className="rounded-md p-1 text-muted-foreground hover:bg-accent/40 hover:text-foreground"
+          onClick={onClose}
+          type="button"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      <div className="max-h-[40vh] overflow-y-auto p-4">
+        {panel === 'modules' && <ModulesPanel />}
+        {panel === 'size' && <SizePanel />}
+        {panel === 'facade' && <FacadePanel />}
+        {panel === 'layout' && (
+          <StubPanel
+            rows={['Санузел', 'Кухонный блок', 'Межкомнатная перегородка']}
+          />
+        )}
+        {panel === 'equipment' && (
+          <StubPanel
+            rows={['Утепление «Зима»', 'Электрика и освещение', 'Панорамные окна']}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
+
+function ModulesPanel() {
+  const nodes = useScene((s) => s.nodes)
+  const modules = useMemo(() => listPocModules(nodes), [nodes])
+  const sizePreset = useClientMode((s) => s.sizePreset)
+  const preset = MODULE_SIZE_PRESETS[sizePreset]
+
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-muted-foreground text-xs">
+        Модулей: <span className="font-semibold text-foreground">{modules.length}</span>
+      </p>
+      {modules.map((module, index) => (
+        <div
+          className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-background px-3 py-2.5"
+          key={module.id}
+        >
+          <div className="min-w-0">
+            <p className="font-medium text-sm">
+              Модуль {formatNumber(module.widthM)}×{formatNumber(module.lengthM)}
+            </p>
+            <p className="text-muted-foreground text-xs">
+              №{index + 1} · {formatNumber(module.areaM2)} м²
+            </p>
+          </div>
+          <button
+            aria-label={`Убрать модуль ${index + 1}`}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:border-destructive/60 hover:text-destructive"
+            data-testid={`client-module-remove-${index}`}
+            onClick={() => removeClientModule(module.id)}
+            type="button"
+          >
+            <Minus className="h-4 w-4" />
+          </button>
+        </div>
+      ))}
+      <button
+        className="flex items-center justify-center gap-2 rounded-xl border border-border border-dashed px-3 py-3 font-medium text-sm transition-colors hover:bg-accent/40"
+        data-testid="client-module-add"
+        onClick={() => addClientModule()}
+        type="button"
+      >
+        <Plus className="h-4 w-4" />
+        Добавить модуль ({preset.label})
+      </button>
+    </div>
+  )
+}
+
+function SizePanel() {
+  const sizePreset = useClientMode((s) => s.sizePreset)
+  const setSizePreset = useClientMode((s) => s.setSizePreset)
+
+  return (
+    <div className="flex flex-col gap-2">
+      {(Object.keys(MODULE_SIZE_PRESETS) as ModuleSizePresetId[]).map((id) => {
+        const preset = MODULE_SIZE_PRESETS[id]
+        const active = sizePreset === id
+        return (
+          <button
+            className={cn(
+              'flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors',
+              active
+                ? 'border-primary bg-accent'
+                : 'border-border/60 bg-background hover:bg-accent/40',
+            )}
+            data-testid={`client-size-${id}`}
+            key={id}
+            onClick={() => setSizePreset(id)}
+            type="button"
+          >
+            <div>
+              <p className="font-medium text-sm">{preset.label}</p>
+              <p className="text-muted-foreground text-xs">{preset.hint}</p>
+            </div>
+            <span
+              className={cn(
+                'h-4 w-4 shrink-0 rounded-full border-2',
+                active ? 'border-primary bg-primary' : 'border-border',
+              )}
+            />
+          </button>
+        )
+      })}
+      <p className="mt-1 text-muted-foreground text-xs">
+        Размер применяется к новым модулям. Изменение размера уже добавленных модулей — скоро.
+      </p>
+    </div>
+  )
+}
+
+function FacadePanel() {
+  const nodes = useScene((s) => s.nodes)
+  const activeColorId = useMemo(() => currentFacadeColorId(nodes), [nodes])
+  const hasModules = useMemo(() => listPocModules(nodes).length > 0, [nodes])
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="grid grid-cols-4 gap-2">
+        {FACADE_COLORS.map((color) => (
+          <button
+            className={cn(
+              'flex flex-col items-center gap-1.5 rounded-xl border p-2 transition-colors',
+              activeColorId === color.materialId
+                ? 'border-primary bg-accent'
+                : 'border-border/60 hover:bg-accent/40',
+            )}
+            data-testid={`client-facade-${color.materialId}`}
+            key={color.materialId}
+            onClick={() => applyFacadeColor(color.materialId)}
+            type="button"
+          >
+            <span
+              className="h-10 w-10 rounded-full border border-black/10"
+              style={{ backgroundColor: color.hex }}
+            />
+            <span className="text-xs">{color.label}</span>
+          </button>
+        ))}
+      </div>
+      <p className="text-muted-foreground text-xs">
+        {hasModules
+          ? 'Цвет наносится на наружные стены всех модулей.'
+          : 'Сначала добавьте модуль — цвет наносится на наружные стены.'}
+      </p>
+    </div>
+  )
+}
+
+function StubPanel({ rows }: { rows: string[] }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="w-fit rounded-full bg-accent px-2.5 py-1 font-medium text-muted-foreground text-xs">
+        В разработке
+      </span>
+      {rows.map((row) => (
+        <div
+          aria-disabled
+          className="flex items-center justify-between rounded-xl border border-border/60 bg-background px-3 py-2.5 opacity-50"
+          key={row}
+        >
+          <span className="text-sm">{row}</span>
+          <span className="text-muted-foreground text-xs">скоро</span>
+        </div>
+      ))}
+    </div>
+  )
+}

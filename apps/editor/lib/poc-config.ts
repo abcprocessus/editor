@@ -142,6 +142,106 @@ export function pocStats(nodes: Record<AnyNodeId, AnyNode>): {
   }
 }
 
+export type PocModuleInfo = {
+  id: string
+  wallIds: AnyNodeId[]
+  /** Wall-centerline footprint rect (plan meters). */
+  rect: PlanRect
+  widthM: number
+  lengthM: number
+  areaM2: number
+}
+
+/**
+ * Modules in the scene, as wall-centerline footprints. Sorted by plan
+ * position (minX, then minZ) so the list is stable across store updates —
+ * node insertion order is not meaningful after undo/redo or config import.
+ */
+export function listPocModules(nodes: Record<AnyNodeId, AnyNode>): PocModuleInfo[] {
+  const result: PocModuleInfo[] = []
+  for (const [moduleId, walls] of groupModuleWalls(nodes)) {
+    let minX = Number.POSITIVE_INFINITY
+    let minZ = Number.POSITIVE_INFINITY
+    let maxX = Number.NEGATIVE_INFINITY
+    let maxZ = Number.NEGATIVE_INFINITY
+    for (const wall of walls) {
+      for (const [x, z] of [wall.start, wall.end]) {
+        minX = Math.min(minX, x)
+        maxX = Math.max(maxX, x)
+        minZ = Math.min(minZ, z)
+        maxZ = Math.max(maxZ, z)
+      }
+    }
+    if (!Number.isFinite(minX)) continue
+    const widthM = Math.round((maxX - minX) * 100) / 100
+    const lengthM = Math.round((maxZ - minZ) * 100) / 100
+    result.push({
+      id: moduleId,
+      wallIds: walls.map((wall) => wall.id as AnyNodeId),
+      rect: { minX, minZ, maxX, maxZ },
+      widthM,
+      lengthM,
+      areaM2: Math.round(widthM * lengthM * 10) / 10,
+    })
+  }
+  result.sort((a, b) => a.rect.minX - b.rect.minX || a.rect.minZ - b.rect.minZ)
+  return result
+}
+
+/**
+ * Delete the given modules: every wall stamped with one of the module ids
+ * (children — doors/windows — cascade) plus the auto-generated room
+ * slab/ceiling. Deleting walls does NOT retire those polygon nodes, so any
+ * polygon whose footprint sits inside a retired module's wall rect (with wall
+ * thickness margin) is swept too — the same containment rule
+ * `restoreModuleSessionGroups` uses for adoption.
+ */
+export function retirePocModules(moduleIds: readonly string[]): void {
+  if (moduleIds.length === 0) return
+  const retire = new Set(moduleIds)
+  const scene = useScene.getState()
+  const staleWalls = Object.values(scene.nodes).filter((node): node is WallNode => {
+    const moduleId = moduleIdOf(node)
+    return moduleId !== null && retire.has(moduleId)
+  })
+  const mergedRects = new Map<string, PlanRect>()
+  for (const wall of staleWalls) {
+    const moduleId = moduleIdOf(wall)
+    if (!moduleId) continue
+    const halfThickness = (wall.thickness ?? 0.1) / 2
+    const rect: PlanRect = {
+      minX: Math.min(wall.start[0], wall.end[0]) - halfThickness,
+      maxX: Math.max(wall.start[0], wall.end[0]) + halfThickness,
+      minZ: Math.min(wall.start[1], wall.end[1]) - halfThickness,
+      maxZ: Math.max(wall.start[1], wall.end[1]) + halfThickness,
+    }
+    const merged = mergedRects.get(moduleId)
+    mergedRects.set(
+      moduleId,
+      merged
+        ? {
+            minX: Math.min(merged.minX, rect.minX),
+            maxX: Math.max(merged.maxX, rect.maxX),
+            minZ: Math.min(merged.minZ, rect.minZ),
+            maxZ: Math.max(merged.maxZ, rect.maxZ),
+          }
+        : rect,
+    )
+  }
+  const stalePolygonIds = Object.values(scene.nodes)
+    .filter((node) => {
+      if (!node || node.type === 'wall') return false
+      const bounds = polygonBounds(node)
+      if (!bounds) return false
+      return [...mergedRects.values()].some((rect) =>
+        rectContains(rect, bounds, MODULE_ADOPTION_EPS),
+      )
+    })
+    .map((node) => node.id as AnyNodeId)
+  const staleIds = [...staleWalls.map((wall) => wall.id as AnyNodeId), ...stalePolygonIds]
+  if (staleIds.length > 0) scene.deleteNodes(staleIds)
+}
+
 /**
  * Serialize the current scene's modules + module windows. `origin` is the
  * min-X/min-Z wall-centerline corner (the same convention `insertModule`
@@ -202,49 +302,9 @@ export function applyPocConfig(config: PocConfig): { modules: number; windows: n
     throw new Error(`Unsupported schemaVersion: ${String(config.schemaVersion)}`)
   }
 
-  const scene = useScene.getState()
-  const staleWalls = Object.values(scene.nodes).filter(
-    (node): node is WallNode => moduleIdOf(node) !== null,
-  )
-  // Deleting walls does NOT retire the auto-generated room slab/ceiling, so
-  // sweep every polygon node sitting inside a stale module footprint too —
-  // the same containment rule `restoreModuleSessionGroups` uses for adoption.
-  const mergedRects = new Map<string, PlanRect>()
-  for (const wall of staleWalls) {
-    const moduleId = moduleIdOf(wall)
-    if (!moduleId) continue
-    const halfThickness = (wall.thickness ?? 0.1) / 2
-    const rect: PlanRect = {
-      minX: Math.min(wall.start[0], wall.end[0]) - halfThickness,
-      maxX: Math.max(wall.start[0], wall.end[0]) + halfThickness,
-      minZ: Math.min(wall.start[1], wall.end[1]) - halfThickness,
-      maxZ: Math.max(wall.start[1], wall.end[1]) + halfThickness,
-    }
-    const merged = mergedRects.get(moduleId)
-    mergedRects.set(
-      moduleId,
-      merged
-        ? {
-            minX: Math.min(merged.minX, rect.minX),
-            maxX: Math.max(merged.maxX, rect.maxX),
-            minZ: Math.min(merged.minZ, rect.minZ),
-            maxZ: Math.max(merged.maxZ, rect.maxZ),
-          }
-        : rect,
-    )
-  }
-  const stalePolygonIds = Object.values(scene.nodes)
-    .filter((node) => {
-      if (!node || node.type === 'wall') return false
-      const bounds = polygonBounds(node)
-      if (!bounds) return false
-      return [...mergedRects.values()].some((rect) =>
-        rectContains(rect, bounds, MODULE_ADOPTION_EPS),
-      )
-    })
-    .map((node) => node.id as AnyNodeId)
-  const staleIds = [...staleWalls.map((wall) => wall.id as AnyNodeId), ...stalePolygonIds]
-  if (staleIds.length > 0) scene.deleteNodes(staleIds)
+  // Retire every existing module (walls + adopted slab/ceiling) before
+  // re-creating the configuration's modules.
+  retirePocModules([...groupModuleWalls(useScene.getState().nodes).keys()])
 
   let createdModules = 0
   let createdWindows = 0
