@@ -53,6 +53,9 @@ og-test
 # Worktrees
 .worktrees
 
+# Client offer inbox — contains PII (names, phone numbers)
+/offers/
+
 # Local IDE/agent configs
 .claude/launch.json
 .claude/settings.local.json

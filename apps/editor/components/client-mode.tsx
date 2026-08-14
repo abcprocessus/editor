@@ -716,32 +716,49 @@ function FacadePanel() {
 }
 
 /**
- * «Получить предложение» — contact form + config capture. No backend yet:
- * a valid submit downloads offer-{timestamp}.json with the contact and the
- * full derivePocConfig() snapshot — the exact payload the future POST will
- * carry — then shows the success state.
+ * «Получить предложение» — contact form + config capture. A valid submit
+ * POSTs the offer to `/api/offers`; if the network or server fails, the same
+ * payload falls back to the original local JSON download so the lead is never
+ * lost, and the success state shows either way.
  */
 function OfferModal({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [agreed, setAgreed] = useState(false)
-  const [done, setDone] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [done, setDone] = useState<{ id: string | null } | null>(null)
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!(name.trim() && phone.trim() && agreed)) return
+    if (!(name.trim() && phone.trim() && agreed) || sending) return
+    const nodes = useScene.getState().nodes
     const offer = {
       contact: { name: name.trim(), phone: phone.trim() },
-      config: derivePocConfig(useScene.getState().nodes),
+      config: derivePocConfig(nodes),
+      priceByn: pocStats(nodes).priceByn,
     }
-    const blob = new Blob([JSON.stringify(offer, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `offer-${Date.now()}.json`
-    anchor.click()
-    URL.revokeObjectURL(url)
-    setDone(true)
+    setSending(true)
+    try {
+      const response = await fetch('/api/offers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(offer),
+      })
+      if (!response.ok) throw new Error(`offers API responded ${response.status}`)
+      const data = (await response.json()) as { id?: unknown }
+      setDone({ id: typeof data.id === 'string' ? data.id : null })
+    } catch {
+      const blob = new Blob([JSON.stringify(offer, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `offer-${Date.now()}.json`
+      anchor.click()
+      URL.revokeObjectURL(url)
+      setDone({ id: null })
+    } finally {
+      setSending(false)
+    }
   }
 
   return (
@@ -751,6 +768,11 @@ function OfferModal({ onClose }: { onClose: () => void }) {
           <div className="text-center" data-testid="client-offer-done">
             <h2 className="font-semibold text-lg">Готово!</h2>
             <p className="mt-2 text-muted-foreground text-sm">Мы свяжемся с вами.</p>
+            {done.id && (
+              <p className="mt-1 text-muted-foreground text-xs" data-testid="client-offer-id">
+                Заявка №{done.id.slice(0, 8)}
+              </p>
+            )}
             <button
               className="mt-4 w-full rounded-xl border border-border bg-accent px-4 py-2.5 font-medium text-sm hover:bg-accent/80"
               onClick={onClose}
@@ -801,11 +823,12 @@ function OfferModal({ onClose }: { onClose: () => void }) {
               <span>Согласен на обработку персональных данных для подготовки расчёта.</span>
             </label>
             <button
-              className="rounded-xl bg-primary px-4 py-2.5 font-semibold text-primary-foreground text-sm shadow-sm transition-colors hover:bg-primary/90"
+              className="rounded-xl bg-primary px-4 py-2.5 font-semibold text-primary-foreground text-sm shadow-sm transition-colors hover:bg-primary/90 disabled:opacity-60"
               data-testid="client-offer-submit"
+              disabled={sending}
               type="submit"
             >
-              Отправить
+              {sending ? 'Отправляем…' : 'Отправить'}
             </button>
             <button
               className="rounded-xl border border-border px-4 py-2 font-medium text-muted-foreground text-sm hover:bg-accent/40 hover:text-foreground"
