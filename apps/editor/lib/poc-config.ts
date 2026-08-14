@@ -106,7 +106,7 @@ export function classifyModuleWallSides(walls: WallNode[]): Map<string, PocWallS
 }
 
 /** Windows hosted on module walls, with their module id. */
-function moduleWindows(
+export function listModuleWindows(
   nodes: Record<AnyNodeId, AnyNode>,
 ): { window: WindowNode; wall: WallNode; moduleId: string }[] {
   const result: { window: WindowNode; wall: WallNode; moduleId: string }[] = []
@@ -137,7 +137,7 @@ export function pocStats(nodes: Record<AnyNodeId, AnyNode>): {
   priceByn: number
 } {
   const modules = listPocModules(nodes)
-  const windows = moduleWindows(nodes).length
+  const windows = listModuleWindows(nodes).length
   const modulesPriceByn = modules.reduce(
     (sum, module) => sum + modulePriceByn(module.widthM, module.lengthM),
     0,
@@ -280,7 +280,7 @@ export function derivePocConfig(nodes: Record<AnyNodeId, AnyNode>): PocConfig {
   for (const [moduleId, walls] of byModule) {
     sidesByModule.set(moduleId, classifyModuleWallSides(walls))
   }
-  for (const { window: win, wall, moduleId } of moduleWindows(nodes)) {
+  for (const { window: win, wall, moduleId } of listModuleWindows(nodes)) {
     const side = sidesByModule.get(moduleId)?.get(wall.id)
     if (!side) continue
     openings.push({

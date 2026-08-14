@@ -8,12 +8,19 @@ import {
   toLibraryMaterialRef,
   useScene,
   type WallNode,
+  WindowNode,
 } from '@pascal-app/core'
 import { useViewer } from '@pascal-app/editor'
 import { create } from 'zustand'
 import type { BaseModel } from './base-models'
 import { insertModule } from './module-factory'
-import { listPocModules, retirePocModules } from './poc-config'
+import {
+  classifyModuleWallSides,
+  listModuleWindows,
+  listPocModules,
+  type PocWallSide,
+  retirePocModules,
+} from './poc-config'
 
 /**
  * Client-mode ("LEGO") state — the customer-facing configurator shell.
@@ -161,6 +168,147 @@ export function currentFacadeColorId(nodes: Record<AnyNodeId, AnyNode>): string 
     else if (found !== materialId) return null
   }
   return found
+}
+
+/** Client-mode window preset: 1.5 × 1.0 m, sill 0.5 m off the floor. */
+export const CLIENT_WINDOW = { width: 1.5, height: 1.0, sillM: 0.5 } as const
+
+/** Window edge must stay clear of the wall miters — same margin the editor panel uses. */
+const WINDOW_EDGE_MARGIN_M = 0.3
+
+export const WALL_SIDE_LABELS: Record<PocWallSide, string> = {
+  north: 'Север',
+  south: 'Юг',
+  west: 'Запад',
+  east: 'Восток',
+}
+
+export const WALL_SIDE_ORDER: PocWallSide[] = ['north', 'south', 'west', 'east']
+
+function wallRunM(wall: WallNode): number {
+  return Math.hypot(wall.end[0] - wall.start[0], wall.end[1] - wall.start[1])
+}
+
+function moduleWalls(nodes: Record<AnyNodeId, AnyNode>, moduleId: string): WallNode[] {
+  return Object.values(nodes).filter(
+    (node): node is WallNode =>
+      isModuleWall(node) &&
+      (node.metadata as Record<string, unknown> | undefined)?.moduleId === moduleId,
+  )
+}
+
+/** The module's wall on each compass side (exterior AND shared walls alike). */
+export function moduleWallBySide(
+  nodes: Record<AnyNodeId, AnyNode>,
+  moduleId: string,
+): Map<PocWallSide, WallNode> {
+  const walls = moduleWalls(nodes, moduleId)
+  const sides = classifyModuleWallSides(walls)
+  const bySide = new Map<PocWallSide, WallNode>()
+  for (const wall of walls) {
+    const side = sides.get(wall.id)
+    if (side) bySide.set(side, wall)
+  }
+  return bySide
+}
+
+export type ClientWindowInfo = {
+  id: AnyNodeId
+  side: PocWallSide
+  /** Window CENTER offset from wall.start, wall-local meters. */
+  positionX: number
+  widthM: number
+  wallRunM: number
+}
+
+/** Windows of one module, stable-sorted by side then position. */
+export function listClientWindows(
+  nodes: Record<AnyNodeId, AnyNode>,
+  moduleId: string,
+): ClientWindowInfo[] {
+  const sides = classifyModuleWallSides(moduleWalls(nodes, moduleId))
+  const result: ClientWindowInfo[] = []
+  for (const entry of listModuleWindows(nodes)) {
+    if (entry.moduleId !== moduleId) continue
+    const side = sides.get(entry.wall.id)
+    if (!side) continue
+    result.push({
+      id: entry.window.id as AnyNodeId,
+      side,
+      positionX: entry.window.position[0],
+      widthM: entry.window.width,
+      wallRunM: wallRunM(entry.wall),
+    })
+  }
+  result.sort(
+    (a, b) =>
+      WALL_SIDE_ORDER.indexOf(a.side) - WALL_SIDE_ORDER.indexOf(b.side) ||
+      a.positionX - b.positionX,
+  )
+  return result
+}
+
+function clampWindowCenterX(centerX: number, windowWidth: number, wallRun: number): number {
+  const min = windowWidth / 2 + WINDOW_EDGE_MARGIN_M
+  const max = wallRun - windowWidth / 2 - WINDOW_EDGE_MARGIN_M
+  if (max < min) return wallRun / 2
+  return Math.min(max, Math.max(min, centerX))
+}
+
+/**
+ * Add the preset window centered on the module's wall of the given side —
+ * the same node shape `applyPocConfig` re-creates on import. Width shrinks
+ * if the wall is too short for the full 1.5 m preset.
+ */
+export function addClientWindow(moduleId: string, side: PocWallSide): boolean {
+  const wall = moduleWallBySide(useScene.getState().nodes, moduleId).get(side)
+  if (!wall) return false
+  const run = wallRunM(wall)
+  const width = Math.min(CLIENT_WINDOW.width, Math.max(0.4, run - 2 * WINDOW_EDGE_MARGIN_M))
+  const windowNode = WindowNode.parse({
+    position: [
+      clampWindowCenterX(run / 2, width, run),
+      CLIENT_WINDOW.sillM + CLIENT_WINDOW.height / 2,
+      0,
+    ],
+    side: 'front',
+    wallId: wall.id,
+    parentId: wall.id,
+    width,
+    height: CLIENT_WINDOW.height,
+  })
+  const state = useScene.getState()
+  state.createNode(windowNode, wall.id as AnyNodeId)
+  state.dirtyNodes.add(windowNode.id as AnyNodeId)
+  state.dirtyNodes.add(wall.id as AnyNodeId)
+  return true
+}
+
+export function removeClientWindow(windowId: AnyNodeId): void {
+  const state = useScene.getState()
+  const node = state.nodes[windowId]
+  if (node?.type !== 'window') return
+  const wallId = node.parentId as AnyNodeId | undefined
+  state.deleteNode(windowId)
+  if (wallId) useScene.getState().dirtyNodes.add(wallId)
+}
+
+/** Live-move a window along its host wall (slider), clamped to the wall run. */
+export function setClientWindowPositionX(windowId: AnyNodeId, positionX: number): void {
+  const state = useScene.getState()
+  const node = state.nodes[windowId]
+  if (node?.type !== 'window') return
+  const wall = node.parentId ? state.nodes[node.parentId as AnyNodeId] : undefined
+  if (wall?.type !== 'wall') return
+  const win = node as WindowNode
+  const clamped = clampWindowCenterX(positionX, win.width, wallRunM(wall as WallNode))
+  if (Math.abs(clamped - win.position[0]) < 1e-6) return
+  state.updateNode(windowId, {
+    position: [clamped, win.position[1], win.position[2]],
+  } as Partial<AnyNode>)
+  const scene = useScene.getState()
+  scene.dirtyNodes.add(windowId)
+  scene.dirtyNodes.add(wall.id as AnyNodeId)
 }
 
 /** Total living area, m² — sum of actual module footprints (centerline rects). */

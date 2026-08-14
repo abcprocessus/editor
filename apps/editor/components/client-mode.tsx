@@ -27,18 +27,25 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import { type BaseModel, BASE_MODELS } from '@/lib/base-models'
 import {
   addClientModule,
+  addClientWindow,
   applyFacadeColor,
   buildClientBaseModel,
   clientAreaM2,
   type ClientPanelId,
   currentFacadeColorId,
   FACADE_COLORS,
+  listClientWindows,
   MODULE_SIZE_PRESETS,
   type ModuleSizePresetId,
+  moduleWallBySide,
   removeClientModule,
+  removeClientWindow,
+  setClientWindowPositionX,
   useClientMode,
+  WALL_SIDE_LABELS,
+  WALL_SIDE_ORDER,
 } from '@/lib/client-mode'
-import { listPocModules, pocStats } from '@/lib/poc-config'
+import { listPocModules, POC_PRICES_BYN, type PocWallSide, pocStats } from '@/lib/poc-config'
 import { cn } from '@/lib/utils'
 
 const AUTOSAVE_DEBOUNCE_MS = 800
@@ -438,11 +445,7 @@ function ClientPanel({ panel, onClose }: { panel: ClientPanelId; onClose: () => 
         {panel === 'modules' && <ModulesPanel />}
         {panel === 'size' && <SizePanel />}
         {panel === 'facade' && <FacadePanel />}
-        {panel === 'layout' && (
-          <StubPanel
-            rows={['Санузел', 'Кухонный блок', 'Межкомнатная перегородка']}
-          />
-        )}
+        {panel === 'layout' && <LayoutPanel />}
         {panel === 'equipment' && (
           <StubPanel
             rows={['Утепление «Зима»', 'Электрика и освещение', 'Панорамные окна']}
@@ -539,6 +542,148 @@ function SizePanel() {
       <p className="mt-1 text-muted-foreground text-xs">
         Размер применяется к новым модулям. Изменение размера уже добавленных модулей — скоро.
       </p>
+    </div>
+  )
+}
+
+/**
+ * «Планировка» — for now the windows step: pick a module, pick a compass
+ * side, add the preset window; each window row gets a live position slider
+ * and a remove button. Interior layout items stay stubbed below.
+ */
+function LayoutPanel() {
+  const nodes = useScene((s) => s.nodes)
+  const modules = useMemo(() => listPocModules(nodes), [nodes])
+  const [pickedModuleId, setPickedModuleId] = useState<string | null>(null)
+  const [side, setSide] = useState<PocWallSide>('north')
+
+  // Fall back to the first module when nothing (or a removed module) is picked.
+  const moduleId =
+    pickedModuleId && modules.some((module) => module.id === pickedModuleId)
+      ? pickedModuleId
+      : (modules[0]?.id ?? null)
+  const moduleIndex = modules.findIndex((module) => module.id === moduleId)
+  const windows = useMemo(
+    () => (moduleId ? listClientWindows(nodes, moduleId) : []),
+    [nodes, moduleId],
+  )
+  const sideHasWall = useMemo(
+    () => (moduleId ? moduleWallBySide(nodes, moduleId).has(side) : false),
+    [nodes, moduleId, side],
+  )
+
+  if (!moduleId) {
+    return (
+      <p className="text-muted-foreground text-sm">
+        Сначала добавьте модуль — окна ставятся на его стены.
+      </p>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div>
+        <p className="mb-1.5 font-medium text-muted-foreground text-xs">Модуль</p>
+        <div className="flex flex-wrap gap-1.5">
+          {modules.map((module, index) => (
+            <button
+              className={cn(
+                'rounded-lg border px-3 py-1.5 text-sm transition-colors',
+                module.id === moduleId
+                  ? 'border-primary bg-accent font-medium'
+                  : 'border-border/60 hover:bg-accent/40',
+              )}
+              data-testid={`client-window-module-${index}`}
+              key={module.id}
+              onClick={() => setPickedModuleId(module.id)}
+              type="button"
+            >
+              №{index + 1} · {formatNumber(module.widthM)}×{formatNumber(module.lengthM)}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <p className="mb-1.5 font-medium text-muted-foreground text-xs">Стена</p>
+        <div className="grid grid-cols-4 gap-1.5">
+          {WALL_SIDE_ORDER.map((wallSide) => (
+            <button
+              className={cn(
+                'rounded-lg border px-1 py-1.5 text-xs transition-colors sm:text-sm',
+                wallSide === side
+                  ? 'border-primary bg-accent font-medium'
+                  : 'border-border/60 hover:bg-accent/40',
+              )}
+              data-testid={`client-window-side-${wallSide}`}
+              key={wallSide}
+              onClick={() => setSide(wallSide)}
+              type="button"
+            >
+              {WALL_SIDE_LABELS[wallSide]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <button
+        className="flex items-center justify-center gap-2 rounded-xl border border-border border-dashed px-3 py-2.5 font-medium text-sm transition-colors hover:bg-accent/40 disabled:opacity-50"
+        data-testid="client-window-add"
+        disabled={!sideHasWall}
+        onClick={() => addClientWindow(moduleId, side)}
+        type="button"
+      >
+        <Plus className="h-4 w-4" />
+        Окно · {WALL_SIDE_LABELS[side].toLowerCase()} (+{POC_PRICES_BYN.window} BYN)
+      </button>
+
+      {windows.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <p className="font-medium text-muted-foreground text-xs">
+            Окна модуля №{moduleIndex + 1}
+          </p>
+          {windows.map((window, index) => (
+            <div
+              className="rounded-xl border border-border/60 bg-background px-3 py-2.5"
+              key={window.id}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-medium text-sm">
+                  Окно {index + 1} — {WALL_SIDE_LABELS[window.side].toLowerCase()}
+                </p>
+                <button
+                  aria-label={`Убрать окно ${index + 1}`}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:border-destructive/60 hover:text-destructive"
+                  data-testid={`client-window-remove-${index}`}
+                  onClick={() => removeClientWindow(window.id)}
+                  type="button"
+                >
+                  <Minus className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="mt-1.5 flex items-center gap-2">
+                <span className="w-14 shrink-0 text-muted-foreground text-xs">
+                  {formatNumber(Math.round(window.positionX * 10) / 10)} м
+                </span>
+                <input
+                  className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-accent accent-primary"
+                  data-testid={`client-window-slider-${index}`}
+                  max={window.wallRunM}
+                  min={0}
+                  onChange={(event) =>
+                    setClientWindowPositionX(window.id, Number(event.target.value))
+                  }
+                  step={0.05}
+                  type="range"
+                  value={window.positionX}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <StubPanel rows={['Санузел', 'Кухонный блок', 'Межкомнатная перегородка']} />
     </div>
   )
 }
