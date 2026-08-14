@@ -137,6 +137,36 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
+/*
+ * «Structure & Light» — client-mode theme, scoped to /client. Warm off-white
+ * ground, white cards with subtle borders, one terracotta accent, charcoal
+ * text. The technical editor keeps the neutral :root tokens above.
+ */
+.client-theme {
+  --background: #fafaf8;
+  --foreground: #292524;
+  --card: #ffffff;
+  --card-foreground: #292524;
+  --popover: #ffffff;
+  --popover-foreground: #292524;
+  --primary: #c2410c;
+  --primary-foreground: #ffffff;
+  --secondary: #f5f4f1;
+  --secondary-foreground: #292524;
+  --muted: #f5f4f1;
+  --muted-foreground: #78716c;
+  --accent: #faeee3;
+  --accent-foreground: #9a3412;
+  --border: #e8e5e0;
+  --input: #e8e5e0;
+  --ring: #c2410c;
+  --destructive: #dc2626;
+  --radius: 0.625rem;
+  font-family:
+    var(--font-inter, var(--font-sans)), ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

@@ -18,7 +18,7 @@ import {
 import { Viewer } from '@pascal-app/viewer'
 import { OrbitControls } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
-import { Boxes, LayoutGrid, Minus, Package, Paintbrush, Plus, Ruler, X } from 'lucide-react'
+import { Boxes, Check, LayoutGrid, Minus, Package, Paintbrush, Plus, Ruler, X } from 'lucide-react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
@@ -245,7 +245,7 @@ export function ClientMode() {
   const setActivePanel = useClientMode((s) => s.setActivePanel)
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-background">
+    <div className="client-theme relative h-screen w-screen overflow-hidden bg-background text-foreground">
       <div className="absolute inset-0">
         {loaded && (
           <Viewer
@@ -259,12 +259,12 @@ export function ClientMode() {
       </div>
 
       <div className="pointer-events-none absolute top-3 right-3 left-3 z-40 flex items-start justify-between gap-2">
-        <div className="pointer-events-auto rounded-full border border-border/60 bg-background/90 px-4 py-1.5 shadow-sm backdrop-blur">
-          <span className="font-semibold text-sm">Ваш дом</span>
-          <span className="ml-2 text-muted-foreground text-xs">конфигуратор</span>
+        <div className="pointer-events-auto flex items-center gap-2 rounded-lg border border-border bg-card px-3.5 py-2 shadow-sm">
+          <span className="h-2.5 w-2.5 rounded-[3px] bg-primary" />
+          <span className="font-bold text-[13px] tracking-[0.08em]">МОДУЛЬ ДОМ</span>
         </div>
         <Link
-          className="pointer-events-auto rounded-full border border-border/60 bg-background/90 px-3 py-1.5 text-muted-foreground text-xs shadow-sm backdrop-blur hover:text-foreground"
+          className="pointer-events-auto rounded-lg border border-border bg-card px-3 py-2 font-medium text-muted-foreground text-xs shadow-sm transition-colors hover:text-foreground"
           href="/"
         >
           Режим специалиста
@@ -274,39 +274,43 @@ export function ClientMode() {
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 flex flex-col items-center gap-2 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         {activePanel && <ClientPanel onClose={() => setActivePanel(null)} panel={activePanel} />}
 
-        <div className="pointer-events-auto grid w-full max-w-xl grid-cols-5 gap-1.5 sm:gap-2">
-          {PANEL_BUTTONS.map(({ id, label, icon: Icon }) => (
-            <button
-              className={cn(
-                'flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border border-border/60 bg-background/90 px-1 py-2 shadow-sm backdrop-blur transition-colors hover:bg-accent/40',
-                activePanel === id && 'border-primary bg-accent',
-              )}
-              data-testid={`client-tab-${id}`}
-              key={id}
-              onClick={() => togglePanel(id)}
-              type="button"
-            >
-              <Icon className="h-5 w-5" />
-              <span className="font-medium text-[10px] leading-tight sm:text-xs">{label}</span>
-            </button>
-          ))}
+        <div className="pointer-events-auto flex w-full max-w-xl justify-center">
+          <div className="grid w-full grid-cols-5 gap-1 rounded-xl border border-border bg-card p-1.5 shadow-sm sm:w-auto">
+            {PANEL_BUTTONS.map(({ id, label, icon: Icon }) => (
+              <button
+                className={cn(
+                  'flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1.5 py-2 transition-colors sm:px-3.5',
+                  activePanel === id
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+                )}
+                data-testid={`client-tab-${id}`}
+                key={id}
+                onClick={() => togglePanel(id)}
+                type="button"
+              >
+                <Icon className="h-5 w-5" />
+                <span className="font-medium text-[10px] leading-tight sm:text-xs">{label}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="pointer-events-auto flex w-full max-w-xl flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-2xl border border-border/60 bg-background/95 px-4 py-3 shadow-xl backdrop-blur">
-          <div className="min-w-0 text-sm" data-testid="client-summary">
-            <span className="font-semibold">Ваш дом:</span>{' '}
-            <span className="whitespace-nowrap">{formatNumber(areaM2)} м²</span>
-            <span className="text-muted-foreground"> · </span>
-            <span className="whitespace-nowrap">
-              {stats.modules} {pluralRu(stats.modules, 'модуль', 'модуля', 'модулей')}
-            </span>
-            <span className="text-muted-foreground"> · </span>
-            <span className="whitespace-nowrap font-semibold">
+        <div className="pointer-events-auto flex w-full max-w-xl flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl border border-border bg-card px-4 py-3 shadow-sm">
+          <div className="min-w-0" data-testid="client-summary">
+            <p className="text-muted-foreground text-xs">
+              Ваш дом:{' '}
+              <span className="text-foreground">
+                {formatNumber(areaM2)} м² · {stats.modules}{' '}
+                {pluralRu(stats.modules, 'модуль', 'модуля', 'модулей')}
+              </span>
+            </p>
+            <p className="whitespace-nowrap font-bold text-base">
               от {stats.priceByn.toLocaleString('ru-RU')} BYN
-            </span>
+            </p>
           </div>
           <button
-            className="rounded-xl bg-primary px-4 py-2.5 font-semibold text-primary-foreground text-sm shadow-sm transition-colors hover:bg-primary/90"
+            className="rounded-lg bg-primary px-4 py-2.5 font-semibold text-primary-foreground text-sm shadow-sm transition-colors hover:bg-primary/90"
             data-testid="client-offer"
             onClick={() => setOfferOpen(true)}
             type="button"
@@ -366,42 +370,48 @@ function ModelSchematic({ model }: { model: BaseModel }) {
  */
 function ModelChooser({ onStartFromScratch }: { onStartFromScratch: () => void }) {
   return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4">
+    <div className="absolute inset-0 z-50 overflow-y-auto bg-background">
+      <div className="absolute top-3 left-3 flex items-center gap-2 px-1.5 py-2 sm:top-5 sm:left-5">
+        <span className="h-2.5 w-2.5 rounded-[3px] bg-primary" />
+        <span className="font-bold text-[13px] tracking-[0.08em]">МОДУЛЬ ДОМ</span>
+      </div>
       <div
-        className="w-full max-w-md rounded-2xl border border-border bg-background p-5 shadow-2xl"
+        className="mx-auto flex min-h-full w-full max-w-3xl flex-col items-center justify-center px-4 py-14 sm:px-8"
         data-testid="client-model-chooser"
       >
-        <h2 className="font-semibold text-lg">С чего начнём?</h2>
-        <p className="mt-1 text-muted-foreground text-sm">
-          Выберите готовую модель — её можно будет менять как угодно.
+        <h1 className="text-center font-bold text-2xl tracking-tight sm:text-3xl">
+          Выберите ваш дом
+        </h1>
+        <p className="mt-2 max-w-md text-center text-muted-foreground text-sm">
+          Готовая модель — это отправная точка: её можно будет менять как угодно.
         </p>
-        <div className="mt-4 flex flex-col gap-2.5">
+        <div className="mt-8 grid w-full gap-4 sm:grid-cols-3">
           {BASE_MODELS.map((model) => (
             <div
-              className="flex items-center gap-4 rounded-xl border border-border/60 bg-background px-4 py-3"
+              className="flex flex-col rounded-xl border border-border bg-card p-4 shadow-sm"
               key={model.id}
             >
-              <ModelSchematic model={model} />
-              <div className="min-w-0 flex-1">
-                <p className="font-semibold text-sm">{model.title}</p>
-                <p className="text-muted-foreground text-xs">{model.subtitle}</p>
-                <p className="mt-1 font-medium text-sm">
-                  от {model.priceFromByn.toLocaleString('ru-RU')} BYN
-                </p>
+              <div className="flex h-24 items-center justify-center rounded-lg bg-muted">
+                <ModelSchematic model={model} />
               </div>
+              <p className="mt-3 font-semibold text-base">{model.title}</p>
+              <p className="mt-0.5 text-muted-foreground text-xs">{model.subtitle}</p>
+              <p className="mt-2 font-semibold text-primary text-sm">
+                от {model.priceFromByn.toLocaleString('ru-RU')} BYN
+              </p>
               <button
-                className="shrink-0 rounded-xl bg-primary px-3.5 py-2 font-semibold text-primary-foreground text-sm shadow-sm transition-colors hover:bg-primary/90"
+                className="mt-3 rounded-lg bg-primary px-4 py-2.5 font-semibold text-primary-foreground text-sm shadow-sm transition-colors hover:bg-primary/90"
                 data-testid={`client-model-${model.id}`}
                 onClick={() => buildClientBaseModel(model)}
                 type="button"
               >
-                Выбрать
+                Собрать этот
               </button>
             </div>
           ))}
         </div>
         <button
-          className="mt-4 w-full rounded-xl border border-border px-4 py-2.5 font-medium text-muted-foreground text-sm transition-colors hover:bg-accent/40 hover:text-foreground"
+          className="mt-6 font-medium text-muted-foreground text-sm underline-offset-4 transition-colors hover:text-foreground hover:underline"
           data-testid="client-model-scratch"
           onClick={onStartFromScratch}
           type="button"
@@ -415,12 +425,12 @@ function ModelChooser({ onStartFromScratch }: { onStartFromScratch: () => void }
 
 function ClientPanel({ panel, onClose }: { panel: ClientPanelId; onClose: () => void }) {
   return (
-    <div className="pointer-events-auto w-full max-w-xl rounded-2xl border border-border/60 bg-background/95 shadow-xl backdrop-blur">
-      <div className="flex items-center justify-between border-border/60 border-b px-4 py-2.5">
+    <div className="pointer-events-auto w-full max-w-xl rounded-xl border border-border bg-card shadow-sm">
+      <div className="flex items-center justify-between border-border border-b px-4 py-3">
         <h2 className="font-semibold text-sm">{PANEL_TITLES[panel]}</h2>
         <button
           aria-label="Закрыть"
-          className="rounded-md p-1 text-muted-foreground hover:bg-accent/40 hover:text-foreground"
+          className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           onClick={onClose}
           type="button"
         >
@@ -451,7 +461,7 @@ function ModulesPanel() {
       </p>
       {modules.map((module, index) => (
         <div
-          className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-background px-3 py-2.5"
+          className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2.5"
           key={module.id}
         >
           <div className="min-w-0">
@@ -474,7 +484,7 @@ function ModulesPanel() {
         </div>
       ))}
       <button
-        className="flex items-center justify-center gap-2 rounded-xl border border-border border-dashed px-3 py-3 font-medium text-sm transition-colors hover:bg-accent/40"
+        className="flex items-center justify-center gap-2 rounded-lg border border-border border-dashed px-3 py-3 font-medium text-sm transition-colors hover:bg-accent/40"
         data-testid="client-module-add"
         onClick={() => addClientModule()}
         type="button"
@@ -498,10 +508,8 @@ function SizePanel() {
         return (
           <button
             className={cn(
-              'flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors',
-              active
-                ? 'border-primary bg-accent'
-                : 'border-border/60 bg-background hover:bg-accent/40',
+              'flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left transition-colors',
+              active ? 'border-primary bg-accent' : 'border-border bg-card hover:bg-accent/40',
             )}
             data-testid={`client-size-${id}`}
             key={id}
@@ -565,7 +573,9 @@ function LayoutPanel() {
   return (
     <div className="flex flex-col gap-3">
       <div>
-        <p className="mb-1.5 font-medium text-muted-foreground text-xs">Модуль</p>
+        <p className="mb-1.5 font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
+          Модуль
+        </p>
         <div className="flex flex-wrap gap-1.5">
           {modules.map((module, index) => (
             <button
@@ -573,7 +583,7 @@ function LayoutPanel() {
                 'rounded-lg border px-3 py-1.5 text-sm transition-colors',
                 module.id === moduleId
                   ? 'border-primary bg-accent font-medium'
-                  : 'border-border/60 hover:bg-accent/40',
+                  : 'border-border hover:bg-accent/40',
               )}
               data-testid={`client-window-module-${index}`}
               key={module.id}
@@ -587,7 +597,9 @@ function LayoutPanel() {
       </div>
 
       <div>
-        <p className="mb-1.5 font-medium text-muted-foreground text-xs">Стена</p>
+        <p className="mb-1.5 font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
+          Стена
+        </p>
         <div className="grid grid-cols-4 gap-1.5">
           {WALL_SIDE_ORDER.map((wallSide) => (
             <button
@@ -595,7 +607,7 @@ function LayoutPanel() {
                 'rounded-lg border px-1 py-1.5 text-xs transition-colors sm:text-sm',
                 wallSide === side
                   ? 'border-primary bg-accent font-medium'
-                  : 'border-border/60 hover:bg-accent/40',
+                  : 'border-border hover:bg-accent/40',
               )}
               data-testid={`client-window-side-${wallSide}`}
               key={wallSide}
@@ -609,7 +621,7 @@ function LayoutPanel() {
       </div>
 
       <button
-        className="flex items-center justify-center gap-2 rounded-xl border border-border border-dashed px-3 py-2.5 font-medium text-sm transition-colors hover:bg-accent/40 disabled:opacity-50"
+        className="flex items-center justify-center gap-2 rounded-lg border border-border border-dashed px-3 py-2.5 font-medium text-sm transition-colors hover:bg-accent/40 disabled:opacity-50"
         data-testid="client-window-add"
         disabled={!sideHasWall}
         onClick={() => addClientWindow(moduleId, side)}
@@ -621,12 +633,12 @@ function LayoutPanel() {
 
       {windows.length > 0 && (
         <div className="flex flex-col gap-2">
-          <p className="font-medium text-muted-foreground text-xs">
+          <p className="font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
             Окна модуля №{moduleIndex + 1}
           </p>
           {windows.map((window, index) => (
             <div
-              className="rounded-xl border border-border/60 bg-background px-3 py-2.5"
+              className="rounded-lg border border-border bg-background px-3 py-2.5"
               key={window.id}
             >
               <div className="flex items-center justify-between gap-2">
@@ -681,10 +693,10 @@ function FacadePanel() {
         {FACADE_COLORS.map((color) => (
           <button
             className={cn(
-              'flex flex-col items-center gap-1.5 rounded-xl border p-2 transition-colors',
+              'flex flex-col items-center gap-1.5 rounded-lg border p-2 transition-colors',
               activeColorId === color.materialId
                 ? 'border-primary bg-accent'
-                : 'border-border/60 hover:bg-accent/40',
+                : 'border-border hover:bg-accent/40',
             )}
             data-testid={`client-facade-${color.materialId}`}
             key={color.materialId}
@@ -728,10 +740,8 @@ function EquipmentPanel() {
         return (
           <button
             className={cn(
-              'flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors disabled:opacity-50',
-              active
-                ? 'border-primary bg-accent'
-                : 'border-border/60 bg-background hover:bg-accent/40',
+              'flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors disabled:opacity-50',
+              active ? 'border-primary bg-accent' : 'border-border bg-card hover:bg-accent/40',
             )}
             data-testid={`client-package-${pkg.id}`}
             disabled={!hasModules}
@@ -780,6 +790,9 @@ function OfferModal({ onClose }: { onClose: () => void }) {
   const [agreed, setAgreed] = useState(false)
   const [sending, setSending] = useState(false)
   const [done, setDone] = useState<{ id: string | null; kpUrl: string | null } | null>(null)
+  const nodes = useScene((s) => s.nodes)
+  const stats = useMemo(() => pocStats(nodes), [nodes])
+  const areaM2 = useMemo(() => clientAreaM2(nodes), [nodes])
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -818,12 +831,22 @@ function OfferModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-sm rounded-2xl border border-border bg-background p-6 shadow-2xl">
+    <div className="absolute inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/40 p-4">
+      <div
+        className={cn(
+          'my-auto w-full rounded-xl border border-border bg-card p-5 shadow-lg sm:p-6',
+          done ? 'max-w-sm' : 'max-w-sm sm:max-w-2xl',
+        )}
+      >
         {done ? (
-          <div className="text-center" data-testid="client-offer-done">
-            <h2 className="font-semibold text-lg">Готово!</h2>
-            <p className="mt-2 text-muted-foreground text-sm">Мы свяжемся с вами.</p>
+          <div className="py-2 text-center" data-testid="client-offer-done">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-green-100">
+              <Check className="h-7 w-7 text-green-600" />
+            </div>
+            <h2 className="mt-4 font-bold text-xl">Заявка отправлена!</h2>
+            <p className="mt-2 text-muted-foreground text-sm">
+              Мы свяжемся с вами для уточнения деталей.
+            </p>
             {done.id && (
               <p className="mt-1 text-muted-foreground text-xs" data-testid="client-offer-id">
                 Заявка №{done.id.slice(0, 8)}
@@ -831,7 +854,7 @@ function OfferModal({ onClose }: { onClose: () => void }) {
             )}
             {done.kpUrl && (
               <a
-                className="mt-4 block w-full rounded-xl bg-primary px-4 py-2.5 font-semibold text-primary-foreground text-sm shadow-sm transition-colors hover:bg-primary/90"
+                className="mt-5 block w-full rounded-lg bg-primary px-4 py-2.5 font-semibold text-primary-foreground text-sm shadow-sm transition-colors hover:bg-primary/90"
                 data-testid="client-offer-kp"
                 href={done.kpUrl}
                 rel="noreferrer"
@@ -841,7 +864,7 @@ function OfferModal({ onClose }: { onClose: () => void }) {
               </a>
             )}
             <button
-              className="mt-4 w-full rounded-xl border border-border bg-accent px-4 py-2.5 font-medium text-sm hover:bg-accent/80"
+              className="mt-3 w-full rounded-lg border border-border px-4 py-2.5 font-medium text-muted-foreground text-sm transition-colors hover:bg-accent/40 hover:text-foreground"
               onClick={onClose}
               type="button"
             >
@@ -849,62 +872,85 @@ function OfferModal({ onClose }: { onClose: () => void }) {
             </button>
           </div>
         ) : (
-          <form className="flex flex-col gap-3" onSubmit={handleSubmit}>
-            <h2 className="font-semibold text-lg">Получить предложение</h2>
-            <p className="text-muted-foreground text-sm">
+          <>
+            <h2 className="font-bold text-xl tracking-tight">Получить предложение</h2>
+            <p className="mt-1 text-muted-foreground text-sm">
               Менеджер получит вашу конфигурацию и подготовит точный расчёт.
             </p>
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="font-medium">Имя</span>
-              <input
-                className="rounded-xl border border-border bg-background px-3 py-2.5 outline-none focus:border-primary"
-                data-testid="client-offer-name"
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Как к вам обращаться"
-                required
-                type="text"
-                value={name}
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="font-medium">Телефон</span>
-              <input
-                className="rounded-xl border border-border bg-background px-3 py-2.5 outline-none focus:border-primary"
-                data-testid="client-offer-phone"
-                onChange={(event) => setPhone(event.target.value)}
-                placeholder="+375 __ ___-__-__"
-                required
-                type="tel"
-                value={phone}
-              />
-            </label>
-            <label className="flex items-start gap-2 text-muted-foreground text-xs">
-              <input
-                checked={agreed}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-                data-testid="client-offer-consent"
-                onChange={(event) => setAgreed(event.target.checked)}
-                required
-                type="checkbox"
-              />
-              <span>Согласен на обработку персональных данных для подготовки расчёта.</span>
-            </label>
-            <button
-              className="rounded-xl bg-primary px-4 py-2.5 font-semibold text-primary-foreground text-sm shadow-sm transition-colors hover:bg-primary/90 disabled:opacity-60"
-              data-testid="client-offer-submit"
-              disabled={sending}
-              type="submit"
-            >
-              {sending ? 'Отправляем…' : 'Отправить'}
-            </button>
-            <button
-              className="rounded-xl border border-border px-4 py-2 font-medium text-muted-foreground text-sm hover:bg-accent/40 hover:text-foreground"
-              onClick={onClose}
-              type="button"
-            >
-              Отмена
-            </button>
-          </form>
+            <div className="mt-4 grid gap-4 sm:grid-cols-[240px_1fr]">
+              <div className="h-fit rounded-lg border border-border bg-background p-4">
+                <p className="font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
+                  Ваша конфигурация
+                </p>
+                <p className="mt-2 text-sm">{formatNumber(areaM2)} м²</p>
+                <p className="mt-0.5 text-sm">
+                  {stats.modules} {pluralRu(stats.modules, 'модуль', 'модуля', 'модулей')}
+                </p>
+                <div className="mt-3 border-border border-t pt-3">
+                  <p className="text-muted-foreground text-xs">Итоговая стоимость</p>
+                  <p className="font-bold text-lg text-primary">
+                    от {stats.priceByn.toLocaleString('ru-RU')} BYN
+                  </p>
+                </div>
+              </div>
+              <form className="flex flex-col gap-3" onSubmit={handleSubmit}>
+                <label className="flex flex-col gap-1">
+                  <span className="font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
+                    Имя
+                  </span>
+                  <input
+                    className="rounded-lg border border-border bg-card px-3 py-2.5 text-sm outline-none transition-colors focus:border-primary"
+                    data-testid="client-offer-name"
+                    onChange={(event) => setName(event.target.value)}
+                    placeholder="Как к вам обращаться"
+                    required
+                    type="text"
+                    value={name}
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
+                    Телефон
+                  </span>
+                  <input
+                    className="rounded-lg border border-border bg-card px-3 py-2.5 text-sm outline-none transition-colors focus:border-primary"
+                    data-testid="client-offer-phone"
+                    onChange={(event) => setPhone(event.target.value)}
+                    placeholder="+375 __ ___-__-__"
+                    required
+                    type="tel"
+                    value={phone}
+                  />
+                </label>
+                <label className="flex items-start gap-2 text-muted-foreground text-xs">
+                  <input
+                    checked={agreed}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+                    data-testid="client-offer-consent"
+                    onChange={(event) => setAgreed(event.target.checked)}
+                    required
+                    type="checkbox"
+                  />
+                  <span>Согласен на обработку персональных данных для подготовки расчёта.</span>
+                </label>
+                <button
+                  className="rounded-lg bg-primary px-4 py-2.5 font-semibold text-primary-foreground text-sm shadow-sm transition-colors hover:bg-primary/90 disabled:opacity-60"
+                  data-testid="client-offer-submit"
+                  disabled={sending}
+                  type="submit"
+                >
+                  {sending ? 'Отправляем…' : 'Получить КП'}
+                </button>
+                <button
+                  className="rounded-lg px-4 py-1.5 font-medium text-muted-foreground text-sm transition-colors hover:text-foreground"
+                  onClick={onClose}
+                  type="button"
+                >
+                  Отмена
+                </button>
+              </form>
+            </div>
+          </>
         )}
       </div>
     </div>
@@ -920,7 +966,7 @@ function StubPanel({ rows }: { rows: string[] }) {
       {rows.map((row) => (
         <div
           aria-disabled
-          className="flex items-center justify-between rounded-xl border border-border/60 bg-background px-3 py-2.5 opacity-50"
+          className="flex items-center justify-between rounded-lg border border-border bg-background px-3 py-2.5 opacity-50"
           key={row}
         >
           <span className="text-sm">{row}</span>
