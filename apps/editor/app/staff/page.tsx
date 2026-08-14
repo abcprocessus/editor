@@ -1,11 +1,13 @@
 import { existsSync } from 'node:fs'
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { StaffHandoff } from '@/components/staff-handoff'
 import { StaffOpenConfig } from '@/components/staff-open-config'
 import { equipmentPackageById } from '@/lib/equipment-packages'
 import { formatOfferDateRu, maskPhone, readOffers, type StoredOffer } from '@/lib/offer-inbox'
 import { formatByn, kpPdfPath, recomputeOfferPriceByn } from '@/lib/offer-kp'
 import { buildOfferSpec } from '@/lib/offer-spec'
+import { readHandoffReceipts } from '@/lib/stroypilot-connector'
 import { cn } from '@/lib/utils'
 
 export const dynamic = 'force-dynamic'
@@ -36,6 +38,7 @@ export default async function StaffPage({
 }) {
   const { offer: selectedId } = await searchParams
   const offers = await readOffers()
+  const handoffReceipts = await readHandoffReceipts()
   const selected = offers.find((offer) => offer.id === selectedId) ?? null
   const selectedSpec = selected ? buildOfferSpec(selected.config, selected.priceByn) : null
 
@@ -88,6 +91,7 @@ export default async function StaffPage({
                   <th className={HEAD_CELL}>Мод./окон</th>
                   <th className={HEAD_CELL}>Комплектация</th>
                   <th className={HEAD_CELL}>Цена, BYN</th>
+                  <th className={HEAD_CELL}>CRM</th>
                   <th className={HEAD_CELL}>Действия</th>
                 </tr>
               </thead>
@@ -111,6 +115,13 @@ export default async function StaffPage({
                       <td className={CELL}>{equipmentPackageById(offer.config.package).title}</td>
                       <td className={cn(CELL, 'whitespace-nowrap font-semibold')}>
                         {formatByn(tablePriceByn(offer))}
+                      </td>
+                      <td className={CELL}>
+                        <StaffHandoff
+                          initialQuoteNumber={handoffReceipts.get(offer.id)?.quoteNumber ?? null}
+                          offerId={offer.id}
+                          shortId={offer.id.slice(0, 8)}
+                        />
                       </td>
                       <td className={CELL}>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
