@@ -24,7 +24,7 @@ import { useSearchParams } from 'next/navigation'
 import { type FormEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Vector3 } from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { BASE_MODELS, type BaseModel, windowPriceByn } from '@/lib/base-models'
+import { BASE_MODELS, windowPriceByn } from '@/lib/base-models'
 import {
   applyCatalogPrices,
   catalogPricesSyncedAt,
@@ -53,6 +53,7 @@ import {
   WALL_SIDE_ORDER,
 } from '@/lib/client-mode'
 import { EQUIPMENT_PACKAGES } from '@/lib/equipment-packages'
+import { ModelPreview, type PreviewModule } from '@/lib/model-preview'
 import {
   CONTACT_CHANNEL_LABELS_RU,
   CONTACT_CHANNELS,
@@ -384,41 +385,6 @@ export function ClientMode() {
   )
 }
 
-/** Schematic plan footprint of a base model — scaled CSS blocks, no 3D. */
-function ModelSchematic({ model }: { model: BaseModel }) {
-  const boxW = 128
-  const boxH = 72
-  let minX = Number.POSITIVE_INFINITY
-  let minZ = Number.POSITIVE_INFINITY
-  let maxX = Number.NEGATIVE_INFINITY
-  let maxZ = Number.NEGATIVE_INFINITY
-  for (const module of model.modules) {
-    minX = Math.min(minX, module.origin[0])
-    maxX = Math.max(maxX, module.origin[0] + module.size[0])
-    minZ = Math.min(minZ, module.origin[1])
-    maxZ = Math.max(maxZ, module.origin[1] + module.size[1])
-  }
-  const scale = Math.min(boxW / (maxX - minX), boxH / (maxZ - minZ))
-  const offsetX = (boxW - (maxX - minX) * scale) / 2
-  const offsetZ = (boxH - (maxZ - minZ) * scale) / 2
-  return (
-    <div className="relative shrink-0" style={{ width: boxW, height: boxH }}>
-      {model.modules.map((module) => (
-        <div
-          className="absolute rounded-[3px] border border-primary/60 bg-primary/15"
-          key={`${module.origin[0]}:${module.origin[1]}`}
-          style={{
-            left: offsetX + (module.origin[0] - minX) * scale,
-            top: offsetZ + (module.origin[1] - minZ) * scale,
-            width: module.size[0] * scale,
-            height: module.size[1] * scale,
-          }}
-        />
-      ))}
-    </div>
-  )
-}
-
 /**
  * Start screen on an empty scene: pick a base model (built via
  * `insertModule`) or «Начать с нуля» to stay with the blank canvas.
@@ -446,11 +412,14 @@ function ModelChooser({ onStartFromScratch }: { onStartFromScratch: () => void }
               className="flex flex-col rounded-xl border border-border bg-card p-4 shadow-sm"
               key={model.id}
             >
-              <div className="flex h-24 items-center justify-center rounded-lg bg-muted">
-                <ModelSchematic model={model} />
+              <div className="flex h-28 items-center justify-center rounded-lg bg-muted p-2">
+                <ModelPreview className="h-full w-full" modules={model.modules} />
               </div>
               <p className="mt-3 font-semibold text-base">{model.title}</p>
-              <p className="mt-0.5 text-muted-foreground text-xs">{model.subtitle}</p>
+              <p className="mt-0.5 text-muted-foreground text-xs">
+                {formatNumber(model.areaM2)} м² · {model.modules.length}{' '}
+                {pluralRu(model.modules.length, 'модуль', 'модуля', 'модулей')}
+              </p>
               <p className="mt-2 font-semibold text-primary text-sm">
                 от {model.priceFromByn.toLocaleString('ru-RU')} BYN
               </p>
@@ -854,6 +823,14 @@ function OfferModal({ onClose }: { onClose: () => void }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: priceVersion invalidates the price part of pocStats — prices live outside the scene store.
   const stats = useMemo(() => pocStats(nodes), [nodes, priceVersion])
   const areaM2 = useMemo(() => clientAreaM2(nodes), [nodes])
+  const previewModules = useMemo<PreviewModule[]>(
+    () =>
+      listPocModules(nodes).map((module) => ({
+        origin: [module.rect.minX, module.rect.minZ],
+        size: [module.widthM, module.lengthM],
+      })),
+    [nodes],
+  )
   const pricesSyncedAt = catalogPricesSyncedAt()
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -951,6 +928,11 @@ function OfferModal({ onClose }: { onClose: () => void }) {
                 <p className="font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
                   Ваша конфигурация
                 </p>
+                {previewModules.length > 0 && (
+                  <div className="mt-2 flex h-20 items-center justify-center rounded-md bg-muted p-1.5">
+                    <ModelPreview className="h-full w-full" modules={previewModules} />
+                  </div>
+                )}
                 <p className="mt-2 text-sm">{formatNumber(areaM2)} м²</p>
                 <p className="mt-0.5 text-sm">
                   {stats.modules} {pluralRu(stats.modules, 'модуль', 'модуля', 'модулей')}
