@@ -1,11 +1,11 @@
-import {
-  type AnyNode,
-  type AnyNodeId,
-  useScene,
-  type WallNode,
-  WindowNode,
-} from '@pascal-app/core'
+import { type AnyNode, type AnyNodeId, useScene, type WallNode, WindowNode } from '@pascal-app/core'
 import { modulePriceByn } from './base-models'
+import {
+  DEFAULT_EQUIPMENT_PACKAGE,
+  type EquipmentPackageId,
+  equipmentPackageById,
+  isEquipmentPackageId,
+} from './equipment-packages'
 import {
   insertModule,
   MODULE_ADOPTION_EPS,
@@ -33,6 +33,8 @@ export type PocWallSide = 'north' | 'south' | 'east' | 'west'
 
 export type PocConfig = {
   schemaVersion: 'poc-1'
+  /** Equipment package («Комплектация»). Optional — older files predate it. */
+  package?: EquipmentPackageId
   modules: { id: string; origin: [number, number]; rotationDeg: number }[]
   openings: {
     moduleId: string
@@ -93,13 +95,7 @@ export function classifyModuleWallSides(walls: WallNode[]): Map<string, PocWallS
     const midX = (wall.start[0] + wall.end[0]) / 2 - centerX
     const midZ = (wall.start[1] + wall.end[1]) / 2 - centerZ
     const side: PocWallSide =
-      Math.abs(midX) > Math.abs(midZ)
-        ? midX > 0
-          ? 'east'
-          : 'west'
-        : midZ > 0
-          ? 'south'
-          : 'north'
+      Math.abs(midX) > Math.abs(midZ) ? (midX > 0 ? 'east' : 'west') : midZ > 0 ? 'south' : 'north'
     sides.set(wall.id, side)
   }
   return sides
@@ -131,9 +127,58 @@ export function listModuleWindows(
   return result
 }
 
+/**
+ * The equipment package the module walls agree on. The persisted `SceneGraph`
+ * has no scene-level metadata slot, so the selection is stamped on every
+ * module wall's `metadata.clientOptions.package` — any surviving module wall
+ * carries it across reloads and module removal.
+ */
+export function currentEquipmentPackageId(nodes: Record<AnyNodeId, AnyNode>): EquipmentPackageId {
+  for (const node of Object.values(nodes)) {
+    if (!moduleIdOf(node)) continue
+    const metadata = node.metadata as Record<string, unknown>
+    const clientOptions = metadata.clientOptions
+    if (!clientOptions || typeof clientOptions !== 'object' || Array.isArray(clientOptions)) {
+      continue
+    }
+    const packageId = (clientOptions as Record<string, unknown>).package
+    if (isEquipmentPackageId(packageId)) return packageId
+  }
+  return DEFAULT_EQUIPMENT_PACKAGE
+}
+
+/**
+ * Stamp the package onto the given walls' `metadata.clientOptions`, merging
+ * with whatever else the metadata carries (`moduleId` in particular).
+ */
+export function stampEquipmentPackageOnWalls(
+  wallIds: readonly AnyNodeId[],
+  packageId: EquipmentPackageId,
+): void {
+  const nodes = useScene.getState().nodes
+  const updates = wallIds
+    .map((id) => nodes[id])
+    .filter((node): node is WallNode => node?.type === 'wall')
+    .map((wall) => {
+      const metadata = (wall.metadata ?? {}) as Record<string, unknown>
+      const previous = metadata.clientOptions
+      const clientOptions =
+        previous && typeof previous === 'object' && !Array.isArray(previous)
+          ? { ...(previous as Record<string, unknown>), package: packageId }
+          : { package: packageId }
+      return {
+        id: wall.id as AnyNodeId,
+        data: { metadata: { ...metadata, clientOptions } } as Partial<AnyNode>,
+      }
+    })
+  if (updates.length > 0) useScene.getState().updateNodes(updates)
+}
+
 export function pocStats(nodes: Record<AnyNodeId, AnyNode>): {
   modules: number
   windows: number
+  areaM2: number
+  packageId: EquipmentPackageId
   priceByn: number
 } {
   const modules = listPocModules(nodes)
@@ -142,10 +187,15 @@ export function pocStats(nodes: Record<AnyNodeId, AnyNode>): {
     (sum, module) => sum + modulePriceByn(module.widthM, module.lengthM),
     0,
   )
+  const areaM2 = Math.round(modules.reduce((sum, module) => sum + module.areaM2, 0) * 10) / 10
+  const packageId = currentEquipmentPackageId(nodes)
+  const packagePriceByn = Math.round(equipmentPackageById(packageId).pricePerM2 * areaM2)
   return {
     modules: modules.length,
     windows,
-    priceByn: modulesPriceByn + windows * POC_PRICES_BYN.window,
+    areaM2,
+    packageId,
+    priceByn: modulesPriceByn + windows * POC_PRICES_BYN.window + packagePriceByn,
   }
 }
 
@@ -293,7 +343,12 @@ export function derivePocConfig(nodes: Record<AnyNodeId, AnyNode>): PocConfig {
     })
   }
 
-  return { schemaVersion: 'poc-1', modules, openings }
+  return {
+    schemaVersion: 'poc-1',
+    package: currentEquipmentPackageId(nodes),
+    modules,
+    openings,
+  }
 }
 
 /**
@@ -315,10 +370,12 @@ export function applyPocConfig(config: PocConfig): { modules: number; windows: n
 
   let createdModules = 0
   let createdWindows = 0
+  const createdWallIds: AnyNodeId[] = []
   for (const moduleConfig of config.modules) {
     const wallIds = insertModule({ origin: moduleConfig.origin })
     if (!wallIds || wallIds.length === 0) continue
     createdModules += 1
+    createdWallIds.push(...wallIds)
 
     const nodes = useScene.getState().nodes
     const walls = wallIds
@@ -349,6 +406,9 @@ export function applyPocConfig(config: PocConfig): { modules: number; windows: n
       state.dirtyNodes.add(wall.id as AnyNodeId)
       createdWindows += 1
     }
+  }
+  if (isEquipmentPackageId(config.package)) {
+    stampEquipmentPackageOnWalls(createdWallIds, config.package)
   }
   return { modules: createdModules, windows: createdWindows }
 }

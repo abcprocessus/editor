@@ -13,13 +13,16 @@ import {
 import { useViewer } from '@pascal-app/editor'
 import { create } from 'zustand'
 import type { BaseModel } from './base-models'
+import type { EquipmentPackageId } from './equipment-packages'
 import { insertModule } from './module-factory'
 import {
   classifyModuleWallSides,
+  currentEquipmentPackageId,
   listModuleWindows,
   listPocModules,
   type PocWallSide,
   retirePocModules,
+  stampEquipmentPackageOnWalls,
 } from './poc-config'
 
 /**
@@ -65,9 +68,11 @@ export const useClientMode = create<ClientModeState>((set) => ({
  */
 export function addClientModule(): boolean {
   const facadeColorId = currentFacadeColorId(useScene.getState().nodes)
+  const packageId = currentEquipmentPackageId(useScene.getState().nodes)
   const preset = MODULE_SIZE_PRESETS[useClientMode.getState().sizePreset]
   const wallIds = insertModule({ width: preset.width, length: preset.length })
   if (!wallIds || wallIds.length === 0) return false
+  stampEquipmentPackageOnWalls(wallIds, packageId)
   if (facadeColorId) {
     const ref = toLibraryMaterialRef(facadeColorId)
     const nodes = useScene.getState().nodes
@@ -168,6 +173,21 @@ export function currentFacadeColorId(nodes: Record<AnyNodeId, AnyNode>): string 
     else if (found !== materialId) return null
   }
   return found
+}
+
+/**
+ * Select an equipment package for the whole house — stamps every module wall
+ * (see `currentEquipmentPackageId` for why the walls are the storage), so the
+ * choice persists with the scene and survives removing any single module.
+ */
+export function applyEquipmentPackage(packageId: EquipmentPackageId): void {
+  const wallIds = Object.values(useScene.getState().nodes)
+    .filter(isModuleWall)
+    .map((wall) => wall.id as AnyNodeId)
+  if (wallIds.length === 0) return
+  runAsSingleSceneHistoryStep(useScene, () => {
+    stampEquipmentPackageOnWalls(wallIds, packageId)
+  })
 }
 
 /** Client-mode window preset: 1.5 × 1.0 m, sill 0.5 m off the floor. */

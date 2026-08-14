@@ -24,14 +24,15 @@ import { useSearchParams } from 'next/navigation'
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { Vector3 } from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { type BaseModel, BASE_MODELS } from '@/lib/base-models'
+import { BASE_MODELS, type BaseModel } from '@/lib/base-models'
 import {
   addClientModule,
   addClientWindow,
+  applyEquipmentPackage,
   applyFacadeColor,
   buildClientBaseModel,
-  clientAreaM2,
   type ClientPanelId,
+  clientAreaM2,
   currentFacadeColorId,
   FACADE_COLORS,
   listClientWindows,
@@ -45,7 +46,9 @@ import {
   WALL_SIDE_LABELS,
   WALL_SIDE_ORDER,
 } from '@/lib/client-mode'
+import { EQUIPMENT_PACKAGES } from '@/lib/equipment-packages'
 import {
+  currentEquipmentPackageId,
   derivePocConfig,
   listPocModules,
   POC_PRICES_BYN,
@@ -117,9 +120,7 @@ function ClientCameraRig() {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: frameKey is the memoized frame's identity — reframe only when the footprint actually changes.
   useEffect(() => {
-    const target = frame
-      ? new Vector3(frame.centerX, 1.2, frame.centerZ)
-      : new Vector3(0, 1.2, 0)
+    const target = frame ? new Vector3(frame.centerX, 1.2, frame.centerZ) : new Vector3(0, 1.2, 0)
     const distance = frame ? Math.min(90, Math.max(14, frame.sizeM * 1.9)) : 20
     const controls = controlsRef.current
     const currentOffset = controls ? camera.position.clone().sub(controls.target) : null
@@ -221,8 +222,7 @@ export function ClientMode() {
       }
       clearTimeout(timer)
       timer = setTimeout(() => {
-        const { nodes, rootNodeIds, collections, materials, installedPlugins } =
-          useScene.getState()
+        const { nodes, rootNodeIds, collections, materials, installedPlugins } = useScene.getState()
         saveSceneToLocalStorage({
           nodes,
           rootNodeIds: rootNodeIds as string[],
@@ -273,9 +273,7 @@ export function ClientMode() {
       </div>
 
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 flex flex-col items-center gap-2 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        {activePanel && (
-          <ClientPanel onClose={() => setActivePanel(null)} panel={activePanel} />
-        )}
+        {activePanel && <ClientPanel onClose={() => setActivePanel(null)} panel={activePanel} />}
 
         <div className="pointer-events-auto grid w-full max-w-xl grid-cols-5 gap-1.5 sm:gap-2">
           {PANEL_BUTTONS.map(({ id, label, icon: Icon }) => (
@@ -435,11 +433,7 @@ function ClientPanel({ panel, onClose }: { panel: ClientPanelId; onClose: () => 
         {panel === 'size' && <SizePanel />}
         {panel === 'facade' && <FacadePanel />}
         {panel === 'layout' && <LayoutPanel />}
-        {panel === 'equipment' && (
-          <StubPanel
-            rows={['Утепление «Зима»', 'Электрика и освещение', 'Панорамные окна']}
-          />
-        )}
+        {panel === 'equipment' && <EquipmentPanel />}
       </div>
     </div>
   )
@@ -711,6 +705,66 @@ function FacadePanel() {
           ? 'Цвет наносится на наружные стены всех модулей.'
           : 'Сначала добавьте модуль — цвет наносится на наружные стены.'}
       </p>
+    </div>
+  )
+}
+
+/**
+ * «Комплектация» — radio cards over the equipment packages. The delta shows
+ * what the package adds for the CURRENT footprint (pricePerM2 × area); the
+ * selection is stamped into the module walls' metadata, so it persists with
+ * the scene and feeds both the price bar and the offer config.
+ */
+function EquipmentPanel() {
+  const nodes = useScene((s) => s.nodes)
+  const areaM2 = useMemo(() => clientAreaM2(nodes), [nodes])
+  const activeId = useMemo(() => currentEquipmentPackageId(nodes), [nodes])
+  const hasModules = useMemo(() => listPocModules(nodes).length > 0, [nodes])
+
+  return (
+    <div className="flex flex-col gap-2">
+      {EQUIPMENT_PACKAGES.map((pkg) => {
+        const active = pkg.id === activeId
+        const deltaByn = Math.round(pkg.pricePerM2 * areaM2)
+        return (
+          <button
+            className={cn(
+              'flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors disabled:opacity-50',
+              active
+                ? 'border-primary bg-accent'
+                : 'border-border/60 bg-background hover:bg-accent/40',
+            )}
+            data-testid={`client-package-${pkg.id}`}
+            disabled={!hasModules}
+            key={pkg.id}
+            onClick={() => applyEquipmentPackage(pkg.id)}
+            type="button"
+          >
+            <div className="min-w-0">
+              <p className="font-medium text-sm">
+                {pkg.title}
+                <span className="ml-2 whitespace-nowrap font-semibold text-xs">
+                  {deltaByn > 0
+                    ? `+${deltaByn.toLocaleString('ru-RU')} BYN`
+                    : 'входит в базовую цену'}
+                </span>
+              </p>
+              <p className="mt-0.5 text-muted-foreground text-xs">{pkg.description}</p>
+            </div>
+            <span
+              className={cn(
+                'h-4 w-4 shrink-0 rounded-full border-2',
+                active ? 'border-primary bg-primary' : 'border-border',
+              )}
+            />
+          </button>
+        )
+      })}
+      {!hasModules && (
+        <p className="text-muted-foreground text-xs">
+          Сначала добавьте модуль — комплектация считается от площади дома.
+        </p>
+      )}
     </div>
   )
 }
