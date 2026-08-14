@@ -5,6 +5,7 @@ import {
   type WallNode,
   WindowNode,
 } from '@pascal-app/core'
+import { modulePriceByn } from './base-models'
 import {
   insertModule,
   MODULE_ADOPTION_EPS,
@@ -13,9 +14,11 @@ import {
   rectContains,
 } from './module-factory'
 
-/** POC pricing — the single place the demo constants live (BYN). */
+/**
+ * POC pricing for non-module items (BYN). Module prices are per-size —
+ * see `MODULE_PRICES_BYN` / `modulePriceByn` in `base-models.ts`.
+ */
 export const POC_PRICES_BYN = {
-  module: 9800,
   window: 450,
 } as const
 
@@ -133,12 +136,16 @@ export function pocStats(nodes: Record<AnyNodeId, AnyNode>): {
   windows: number
   priceByn: number
 } {
-  const modules = groupModuleWalls(nodes).size
+  const modules = listPocModules(nodes)
   const windows = moduleWindows(nodes).length
+  const modulesPriceByn = modules.reduce(
+    (sum, module) => sum + modulePriceByn(module.widthM, module.lengthM),
+    0,
+  )
   return {
-    modules,
+    modules: modules.length,
     windows,
-    priceByn: modules * POC_PRICES_BYN.module + windows * POC_PRICES_BYN.window,
+    priceByn: modulesPriceByn + windows * POC_PRICES_BYN.window,
   }
 }
 

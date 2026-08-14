@@ -11,6 +11,7 @@ import {
 } from '@pascal-app/core'
 import { useViewer } from '@pascal-app/editor'
 import { create } from 'zustand'
+import type { BaseModel } from './base-models'
 import { insertModule } from './module-factory'
 import { listPocModules, retirePocModules } from './poc-config'
 
@@ -77,6 +78,21 @@ export function addClientModule(): boolean {
   // differently-colored module.
   useViewer.getState().resetSelection()
   return true
+}
+
+/**
+ * Replace the scene's modules with a base model from the catalog. Existing
+ * modules (normally none — the chooser only shows on an empty scene) are
+ * retired first; non-module junk from technical mode is left alone and never
+ * counted, the client derives price/area strictly from `metadata.moduleId`
+ * nodes.
+ */
+export function buildClientBaseModel(model: BaseModel): void {
+  retirePocModules(listPocModules(useScene.getState().nodes).map((module) => module.id))
+  for (const module of model.modules) {
+    insertModule({ origin: module.origin, width: module.size[0], length: module.size[1] })
+  }
+  useViewer.getState().resetSelection()
 }
 
 /** Remove one module — walls, hosted windows/doors, and its slab/ceiling. */

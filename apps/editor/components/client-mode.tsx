@@ -24,9 +24,11 @@ import { useSearchParams } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Vector3 } from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
+import { type BaseModel, BASE_MODELS } from '@/lib/base-models'
 import {
   addClientModule,
   applyFacadeColor,
+  buildClientBaseModel,
   clientAreaM2,
   type ClientPanelId,
   currentFacadeColorId,
@@ -164,6 +166,7 @@ export function ClientMode() {
   const lightPreview = isLightPreviewQuery(searchParams)
   const [loaded, setLoaded] = useState(false)
   const [offerOpen, setOfferOpen] = useState(false)
+  const [startedFromScratch, setStartedFromScratch] = useState(false)
 
   // The editor runtime the `<Editor>` component would normally own: spatial
   // grid (wall insertion queries it) + space detection (auto slab/ceiling for
@@ -303,6 +306,10 @@ export function ClientMode() {
         </div>
       </div>
 
+      {loaded && stats.modules === 0 && !startedFromScratch && (
+        <ModelChooser onStartFromScratch={() => setStartedFromScratch(true)} />
+      )}
+
       {offerOpen && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-sm rounded-2xl border border-border bg-background p-6 text-center shadow-2xl">
@@ -321,6 +328,94 @@ export function ClientMode() {
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+/** Schematic plan footprint of a base model — scaled CSS blocks, no 3D. */
+function ModelSchematic({ model }: { model: BaseModel }) {
+  const boxW = 128
+  const boxH = 72
+  let minX = Number.POSITIVE_INFINITY
+  let minZ = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let maxZ = Number.NEGATIVE_INFINITY
+  for (const module of model.modules) {
+    minX = Math.min(minX, module.origin[0])
+    maxX = Math.max(maxX, module.origin[0] + module.size[0])
+    minZ = Math.min(minZ, module.origin[1])
+    maxZ = Math.max(maxZ, module.origin[1] + module.size[1])
+  }
+  const scale = Math.min(boxW / (maxX - minX), boxH / (maxZ - minZ))
+  const offsetX = (boxW - (maxX - minX) * scale) / 2
+  const offsetZ = (boxH - (maxZ - minZ) * scale) / 2
+  return (
+    <div className="relative shrink-0" style={{ width: boxW, height: boxH }}>
+      {model.modules.map((module) => (
+        <div
+          className="absolute rounded-[3px] border border-primary/60 bg-primary/15"
+          key={`${module.origin[0]}:${module.origin[1]}`}
+          style={{
+            left: offsetX + (module.origin[0] - minX) * scale,
+            top: offsetZ + (module.origin[1] - minZ) * scale,
+            width: module.size[0] * scale,
+            height: module.size[1] * scale,
+          }}
+        />
+      ))}
+    </div>
+  )
+}
+
+/**
+ * Start screen on an empty scene: pick a base model (built via
+ * `insertModule`) or «Начать с нуля» to stay with the blank canvas.
+ */
+function ModelChooser({ onStartFromScratch }: { onStartFromScratch: () => void }) {
+  return (
+    <div className="absolute inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4">
+      <div
+        className="w-full max-w-md rounded-2xl border border-border bg-background p-5 shadow-2xl"
+        data-testid="client-model-chooser"
+      >
+        <h2 className="font-semibold text-lg">С чего начнём?</h2>
+        <p className="mt-1 text-muted-foreground text-sm">
+          Выберите готовую модель — её можно будет менять как угодно.
+        </p>
+        <div className="mt-4 flex flex-col gap-2.5">
+          {BASE_MODELS.map((model) => (
+            <div
+              className="flex items-center gap-4 rounded-xl border border-border/60 bg-background px-4 py-3"
+              key={model.id}
+            >
+              <ModelSchematic model={model} />
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-sm">{model.title}</p>
+                <p className="text-muted-foreground text-xs">{model.subtitle}</p>
+                <p className="mt-1 font-medium text-sm">
+                  от {model.priceFromByn.toLocaleString('ru-RU')} BYN
+                </p>
+              </div>
+              <button
+                className="shrink-0 rounded-xl bg-primary px-3.5 py-2 font-semibold text-primary-foreground text-sm shadow-sm transition-colors hover:bg-primary/90"
+                data-testid={`client-model-${model.id}`}
+                onClick={() => buildClientBaseModel(model)}
+                type="button"
+              >
+                Выбрать
+              </button>
+            </div>
+          ))}
+        </div>
+        <button
+          className="mt-4 w-full rounded-xl border border-border px-4 py-2.5 font-medium text-muted-foreground text-sm transition-colors hover:bg-accent/40 hover:text-foreground"
+          data-testid="client-model-scratch"
+          onClick={onStartFromScratch}
+          type="button"
+        >
+          Начать с нуля
+        </button>
+      </div>
     </div>
   )
 }
