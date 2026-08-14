@@ -21,7 +21,7 @@ import { useThree } from '@react-three/fiber'
 import { Boxes, LayoutGrid, Minus, Package, Paintbrush, Plus, Ruler, X } from 'lucide-react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { Vector3 } from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import { type BaseModel, BASE_MODELS } from '@/lib/base-models'
@@ -45,7 +45,13 @@ import {
   WALL_SIDE_LABELS,
   WALL_SIDE_ORDER,
 } from '@/lib/client-mode'
-import { listPocModules, POC_PRICES_BYN, type PocWallSide, pocStats } from '@/lib/poc-config'
+import {
+  derivePocConfig,
+  listPocModules,
+  POC_PRICES_BYN,
+  type PocWallSide,
+  pocStats,
+} from '@/lib/poc-config'
 import { cn } from '@/lib/utils'
 
 const AUTOSAVE_DEBOUNCE_MS = 800
@@ -317,24 +323,7 @@ export function ClientMode() {
         <ModelChooser onStartFromScratch={() => setStartedFromScratch(true)} />
       )}
 
-      {offerOpen && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-sm rounded-2xl border border-border bg-background p-6 text-center shadow-2xl">
-            <h2 className="font-semibold text-lg">Заявка — скоро</h2>
-            <p className="mt-2 text-muted-foreground text-sm">
-              Здесь будет форма заявки: менеджер получит вашу конфигурацию и подготовит точный
-              расчёт.
-            </p>
-            <button
-              className="mt-4 w-full rounded-xl border border-border bg-accent px-4 py-2.5 font-medium text-sm hover:bg-accent/80"
-              onClick={() => setOfferOpen(false)}
-              type="button"
-            >
-              Понятно
-            </button>
-          </div>
-        </div>
-      )}
+      {offerOpen && <OfferModal onClose={() => setOfferOpen(false)} />}
     </div>
   )
 }
@@ -722,6 +711,112 @@ function FacadePanel() {
           ? 'Цвет наносится на наружные стены всех модулей.'
           : 'Сначала добавьте модуль — цвет наносится на наружные стены.'}
       </p>
+    </div>
+  )
+}
+
+/**
+ * «Получить предложение» — contact form + config capture. No backend yet:
+ * a valid submit downloads offer-{timestamp}.json with the contact and the
+ * full derivePocConfig() snapshot — the exact payload the future POST will
+ * carry — then shows the success state.
+ */
+function OfferModal({ onClose }: { onClose: () => void }) {
+  const [name, setName] = useState('')
+  const [phone, setPhone] = useState('')
+  const [agreed, setAgreed] = useState(false)
+  const [done, setDone] = useState(false)
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!(name.trim() && phone.trim() && agreed)) return
+    const offer = {
+      contact: { name: name.trim(), phone: phone.trim() },
+      config: derivePocConfig(useScene.getState().nodes),
+    }
+    const blob = new Blob([JSON.stringify(offer, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `offer-${Date.now()}.json`
+    anchor.click()
+    URL.revokeObjectURL(url)
+    setDone(true)
+  }
+
+  return (
+    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div className="w-full max-w-sm rounded-2xl border border-border bg-background p-6 shadow-2xl">
+        {done ? (
+          <div className="text-center" data-testid="client-offer-done">
+            <h2 className="font-semibold text-lg">Готово!</h2>
+            <p className="mt-2 text-muted-foreground text-sm">Мы свяжемся с вами.</p>
+            <button
+              className="mt-4 w-full rounded-xl border border-border bg-accent px-4 py-2.5 font-medium text-sm hover:bg-accent/80"
+              onClick={onClose}
+              type="button"
+            >
+              Закрыть
+            </button>
+          </div>
+        ) : (
+          <form className="flex flex-col gap-3" onSubmit={handleSubmit}>
+            <h2 className="font-semibold text-lg">Получить предложение</h2>
+            <p className="text-muted-foreground text-sm">
+              Менеджер получит вашу конфигурацию и подготовит точный расчёт.
+            </p>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="font-medium">Имя</span>
+              <input
+                className="rounded-xl border border-border bg-background px-3 py-2.5 outline-none focus:border-primary"
+                data-testid="client-offer-name"
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Как к вам обращаться"
+                required
+                type="text"
+                value={name}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="font-medium">Телефон</span>
+              <input
+                className="rounded-xl border border-border bg-background px-3 py-2.5 outline-none focus:border-primary"
+                data-testid="client-offer-phone"
+                onChange={(event) => setPhone(event.target.value)}
+                placeholder="+375 __ ___-__-__"
+                required
+                type="tel"
+                value={phone}
+              />
+            </label>
+            <label className="flex items-start gap-2 text-muted-foreground text-xs">
+              <input
+                checked={agreed}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+                data-testid="client-offer-consent"
+                onChange={(event) => setAgreed(event.target.checked)}
+                required
+                type="checkbox"
+              />
+              <span>Согласен на обработку персональных данных для подготовки расчёта.</span>
+            </label>
+            <button
+              className="rounded-xl bg-primary px-4 py-2.5 font-semibold text-primary-foreground text-sm shadow-sm transition-colors hover:bg-primary/90"
+              data-testid="client-offer-submit"
+              type="submit"
+            >
+              Отправить
+            </button>
+            <button
+              className="rounded-xl border border-border px-4 py-2 font-medium text-muted-foreground text-sm hover:bg-accent/40 hover:text-foreground"
+              onClick={onClose}
+              type="button"
+            >
+              Отмена
+            </button>
+          </form>
+        )}
+      </div>
     </div>
   )
 }
