@@ -35,7 +35,15 @@ export type PocConfig = {
   schemaVersion: 'poc-1'
   /** Equipment package («Комплектация»). Optional — older files predate it. */
   package?: EquipmentPackageId
-  modules: { id: string; origin: [number, number]; rotationDeg: number }[]
+  modules: {
+    id: string
+    origin: [number, number]
+    rotationDeg: number
+    /** Plan footprint (m). Optional — files exported before poc-1 gained sizes omit them. */
+    width?: number
+    /** Plan footprint (m). Optional — files exported before poc-1 gained sizes omit them. */
+    length?: number
+  }[]
   openings: {
     moduleId: string
     wall: PocWallSide
@@ -313,16 +321,24 @@ export function derivePocConfig(nodes: Record<AnyNodeId, AnyNode>): PocConfig {
   for (const [moduleId, walls] of byModule) {
     let minX = Number.POSITIVE_INFINITY
     let minZ = Number.POSITIVE_INFINITY
+    let maxX = Number.NEGATIVE_INFINITY
+    let maxZ = Number.NEGATIVE_INFINITY
     for (const wall of walls) {
       for (const [x, z] of [wall.start, wall.end]) {
         minX = Math.min(minX, x)
         minZ = Math.min(minZ, z)
+        maxX = Math.max(maxX, x)
+        maxZ = Math.max(maxZ, z)
       }
     }
     modules.push({
       id: moduleId,
       origin: [Math.round(minX * 1000) / 1000, Math.round(minZ * 1000) / 1000],
       rotationDeg: 0,
+      // Same 1 cm rounding as `listPocModules`, so a server recomputing the
+      // price from these sizes lands on the exact number the client showed.
+      width: Math.round((maxX - minX) * 100) / 100,
+      length: Math.round((maxZ - minZ) * 100) / 100,
     })
   }
 
@@ -372,7 +388,14 @@ export function applyPocConfig(config: PocConfig): { modules: number; windows: n
   let createdWindows = 0
   const createdWallIds: AnyNodeId[] = []
   for (const moduleConfig of config.modules) {
-    const wallIds = insertModule({ origin: moduleConfig.origin })
+    // Sizes are optional (older files) — omit them together so `insertModule`
+    // falls back to its default footprint rather than a mixed one.
+    const wallIds = insertModule({
+      origin: moduleConfig.origin,
+      ...(moduleConfig.width !== undefined && moduleConfig.length !== undefined
+        ? { width: moduleConfig.width, length: moduleConfig.length }
+        : {}),
+    })
     if (!wallIds || wallIds.length === 0) continue
     createdModules += 1
     createdWallIds.push(...wallIds)
