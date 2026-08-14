@@ -9,6 +9,12 @@ const nextConfig: NextConfig = {
   ...(portableBuild
     ? { output: 'standalone' as const, outputFileTracingRoot: path.join(appDirectory, '../..') }
     : {}),
+  // Server-only file reads the route tracer cannot see (paths are built at
+  // runtime): KP PDF fonts and the catalog price mirror. Traced into every
+  // server route — a few files, negligible size.
+  outputFileTracingIncludes: {
+    '/**': ['./assets/*.ttf', './data/catalog-mirror.json'],
+  },
   logging: {
     browserToTerminal: true,
   },

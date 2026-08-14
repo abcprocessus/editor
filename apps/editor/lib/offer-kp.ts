@@ -54,8 +54,11 @@ export type OfferKpInput = {
  * The offers inbox lives at the repo root (`<root>/offers/`), outside the app
  * tree — it holds PII and must not end up in a build or in git. `next dev`
  * runs with cwd = `apps/editor`, so walk up to the workspace root marker.
+ * Deployments without a workspace root set OFFERS_DIR to an absolute path.
  */
 export function offersDir(): string {
+  const configured = process.env.OFFERS_DIR
+  if (configured) return path.resolve(configured)
   let dir = process.cwd()
   for (let i = 0; i < 6; i += 1) {
     if (existsSync(path.join(dir, 'turbo.json'))) return path.join(dir, 'offers')
