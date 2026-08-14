@@ -5,6 +5,7 @@ import {
   canCreateSessionGroup,
   createSessionGroup,
   expandSessionGroupMembers,
+  liveSessionGroups,
   type SessionSelectionGroup,
   selectionIntersectsSessionGroup,
   selectionMatchesSessionGroup,
@@ -56,6 +57,36 @@ export function groupCurrentSelection(): boolean {
     selectedIds: created.memberIds as AnyNodeId[],
   })
   sfxEmitter.emit('sfx:menu-click')
+  return true
+}
+
+/**
+ * Idempotent grouping for restore flows (e.g. rebuilding module groups from
+ * persisted metadata on scene load, or adopting a module's auto slab/ceiling
+ * once space detection creates them). Creates or extends a group so it holds
+ * exactly `memberIds`, EXCEPT when a live group ties any member to nodes
+ * outside the set — user-made grouping wins over the restored default. Never
+ * touches the selection.
+ */
+export function ensureSessionGroup(memberIds: readonly string[]): boolean {
+  if (memberIds.length < 2) return false
+  const liveIds = liveNodeIdSet()
+  const state = useSessionGroups.getState()
+  const memberSet = new Set(memberIds)
+  for (const group of liveSessionGroups(state.groups, liveIds)) {
+    if (!group.memberIds.some((id) => memberSet.has(id))) continue
+    // A wider (or partially outside) group owns some member — leave it be.
+    if (!group.memberIds.every((id) => memberSet.has(id))) return false
+    // The exact set is already grouped.
+    if (group.memberIds.length === memberSet.size) return false
+    // Otherwise the group is a strict subset — fall through and regroup
+    // (createSessionGroup dissolves subsumed groups whole).
+  }
+  const { groups, created, alreadyGrouped } = createSessionGroup(state.groups, memberIds, {
+    liveIds,
+  })
+  if (!created || alreadyGrouped) return false
+  state.setGroups(groups)
   return true
 }
 

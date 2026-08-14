@@ -39,6 +39,7 @@ import {
   type Vec2,
 } from './group-transform-shared'
 import { swallowNextClick } from './handles/use-handle-drag'
+import { resolveModuleEdgeSnapDelta } from './module-edge-snap'
 
 // 3D sibling of the 2D floorplan group move (and successor of the removed
 // group-move gizmo cross): pressing any selected element's body in a
@@ -207,6 +208,10 @@ export function armGroupMove3d(args: {
     } else {
       useAlignmentGuides.getState().clear()
     }
+
+    // POC (container modules): flush face snapping when the whole moving set
+    // is one module — layered last so it wins over grid/alignment pulls.
+    ;[dx, dz] = resolveModuleEdgeSnapDelta(s.starts, dx, dz)
 
     applyDelta(s, dx, dz)
   }

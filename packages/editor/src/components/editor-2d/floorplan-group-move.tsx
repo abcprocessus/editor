@@ -47,6 +47,7 @@ import {
   type Vec2,
 } from '../editor/group-transform-shared'
 import { swallowNextClick } from '../editor/handles/use-handle-drag'
+import { resolveModuleEdgeSnapDelta } from '../editor/module-edge-snap'
 import { useMeshSettleEpoch } from '../editor/use-mesh-settle-epoch'
 import { useFloorplanSceneRotation } from './floorplan-render-context'
 import { FloorplanDimensionRenderer } from './renderers/floorplan-dimension-renderer'
@@ -204,6 +205,10 @@ export function startFloorplanGroupMove(
     } else {
       useAlignmentGuides.getState().clear()
     }
+
+    // POC (container modules): flush face snapping when the whole moving set
+    // is one module — layered last so it wins over grid/alignment pulls.
+    ;[dx, dz] = resolveModuleEdgeSnapDelta(s.starts, dx, dz)
 
     applyDelta(s, dx, dz)
   }

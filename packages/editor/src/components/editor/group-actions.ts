@@ -47,6 +47,7 @@ import {
   type Vec2,
 } from './group-transform-shared'
 import { swallowNextClick } from './handles/use-handle-drag'
+import { resolveModuleEdgeSnapDelta } from './module-edge-snap'
 import { getEditorThreeContext } from './three-context-bridge'
 
 // Whole-selection actions behind the group action menu (Move / Duplicate /
@@ -238,6 +239,10 @@ export function startGroupPickUp(
     } else {
       useAlignmentGuides.getState().clear()
     }
+
+    // POC (container modules): flush face snapping when the whole moving set
+    // is one module — layered last so it wins over grid/alignment pulls.
+    ;[dx, dz] = resolveModuleEdgeSnapDelta(starts, dx, dz)
 
     applyDelta(dx, dz)
   }

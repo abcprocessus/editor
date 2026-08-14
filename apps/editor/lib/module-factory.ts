@@ -6,7 +6,12 @@ import {
   useScene,
   type WallNode,
 } from '@pascal-app/core'
-import { createWallOnCurrentLevel, groupCurrentSelection, useViewer } from '@pascal-app/editor'
+import {
+  createWallOnCurrentLevel,
+  ensureSessionGroup,
+  groupCurrentSelection,
+  useViewer,
+} from '@pascal-app/editor'
 
 export type ModuleFactoryOptions = {
   /** Outer size along X, meters. */
@@ -137,4 +142,101 @@ export function insertModule(options: ModuleFactoryOptions = {}): AnyNodeId[] | 
   useViewer.getState().setSelection({ selectedIds: wallIds })
   if (wallIds.length > 1) groupCurrentSelection()
   return wallIds
+}
+
+/** Containment slack when matching a room slab/ceiling to a module footprint. */
+const MODULE_ADOPTION_EPS = 0.05
+
+function polygonBounds(node: AnyNode): PlanRect | null {
+  const polygon = (node as { polygon?: unknown }).polygon
+  if (!Array.isArray(polygon) || polygon.length < 3) return null
+  let minX = Number.POSITIVE_INFINITY
+  let minZ = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let maxZ = Number.NEGATIVE_INFINITY
+  for (const point of polygon) {
+    if (!Array.isArray(point) || typeof point[0] !== 'number' || typeof point[1] !== 'number') {
+      return null
+    }
+    minX = Math.min(minX, point[0])
+    maxX = Math.max(maxX, point[0])
+    minZ = Math.min(minZ, point[1])
+    maxZ = Math.max(maxZ, point[1])
+  }
+  return Number.isFinite(minX) ? { minX, minZ, maxX, maxZ } : null
+}
+
+function rectContains(outer: PlanRect, inner: PlanRect, eps: number): boolean {
+  return (
+    inner.minX >= outer.minX - eps &&
+    inner.maxX <= outer.maxX + eps &&
+    inner.minZ >= outer.minZ - eps &&
+    inner.maxZ <= outer.maxZ + eps
+  )
+}
+
+/**
+ * Rebuild module session groups from the persisted `metadata.moduleId` stamps.
+ * Session groups are editor-only state (not saved with the scene), so after a
+ * reload a click on a module wall would otherwise select just that wall.
+ *
+ * Also adopts each module's auto-generated room slab/ceiling (any polygon node
+ * whose footprint sits inside the module's wall rect) into the group: group
+ * moves pause space detection on commit, so a module whose group held only
+ * walls would leave its floor and ceiling behind when moved.
+ *
+ * Idempotent — runs on every scene-nodes change; modules whose full member set
+ * is already grouped (or grouped wider by the user) are left alone.
+ */
+export function restoreModuleSessionGroups(): void {
+  const nodes = useScene.getState().nodes
+  type ModuleBucket = { wallIds: AnyNodeId[]; rect: PlanRect | null }
+  const byModule = new Map<string, ModuleBucket>()
+  for (const node of Object.values(nodes)) {
+    if (node?.type !== 'wall') continue
+    const metadata = node.metadata
+    const moduleId =
+      metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+        ? (metadata as Record<string, unknown>).moduleId
+        : undefined
+    if (typeof moduleId !== 'string' || moduleId.length === 0) continue
+    const bucket = byModule.get(moduleId) ?? { wallIds: [], rect: null }
+    bucket.wallIds.push(node.id as AnyNodeId)
+    const halfThickness = (node.thickness ?? 0.1) / 2
+    const wallRect: PlanRect = {
+      minX: Math.min(node.start[0], node.end[0]) - halfThickness,
+      maxX: Math.max(node.start[0], node.end[0]) + halfThickness,
+      minZ: Math.min(node.start[1], node.end[1]) - halfThickness,
+      maxZ: Math.max(node.start[1], node.end[1]) + halfThickness,
+    }
+    bucket.rect = bucket.rect
+      ? {
+          minX: Math.min(bucket.rect.minX, wallRect.minX),
+          maxX: Math.max(bucket.rect.maxX, wallRect.maxX),
+          minZ: Math.min(bucket.rect.minZ, wallRect.minZ),
+          maxZ: Math.max(bucket.rect.maxZ, wallRect.maxZ),
+        }
+      : wallRect
+    byModule.set(moduleId, bucket)
+  }
+  if (byModule.size === 0) return
+
+  const adoptedByModule = new Map<string, AnyNodeId[]>()
+  for (const node of Object.values(nodes)) {
+    if (!node || node.type === 'wall') continue
+    const bounds = polygonBounds(node)
+    if (!bounds) continue
+    for (const [moduleId, bucket] of byModule) {
+      if (!bucket.rect || !rectContains(bucket.rect, bounds, MODULE_ADOPTION_EPS)) continue
+      const adopted = adoptedByModule.get(moduleId) ?? []
+      adopted.push(node.id as AnyNodeId)
+      adoptedByModule.set(moduleId, adopted)
+      break
+    }
+  }
+
+  for (const [moduleId, bucket] of byModule) {
+    if (bucket.wallIds.length < 2) continue
+    ensureSessionGroup([...bucket.wallIds, ...(adoptedByModule.get(moduleId) ?? [])])
+  }
 }

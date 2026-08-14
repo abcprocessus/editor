@@ -13,7 +13,9 @@ import { Hammer, Layers } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { useScene } from '@pascal-app/core'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { restoreModuleSessionGroups } from '@/lib/module-factory'
 import { type PersistedSceneGraph, sceneGraphSignature } from '@/lib/scene-signature'
 import { cn } from '@/lib/utils'
 import { BuildTab } from './build-tab'
@@ -103,6 +105,17 @@ export function SceneLoader({ initialScene, meta }: SceneLoaderProps) {
   const lightPreview = isLightPreviewQuery(searchParams)
 
   const handleLoad = useCallback(async () => initialScene, [initialScene])
+
+  // Session groups are editor-only state: rebuild the module groups from the
+  // persisted `metadata.moduleId` stamps once the loaded scene lands in the
+  // store (the Editor applies `onLoad`'s graph asynchronously, so subscribe
+  // rather than run once; the restore itself is idempotent and cheap).
+  useEffect(() => {
+    restoreModuleSessionGroups()
+    return useScene.subscribe((state, previous) => {
+      if (state.nodes !== previous.nodes) restoreModuleSessionGroups()
+    })
+  }, [])
 
   const handleSave = useCallback(
     async (graph: SceneGraph, options?: { keepalive?: boolean }) => {

@@ -611,7 +611,7 @@ export {
   useQuickMeasurementHud,
 } from './store/use-quick-measurement-hud'
 export { default as useSegmentDraftChain } from './store/use-segment-draft-chain'
-export { groupCurrentSelection } from './store/use-session-groups'
+export { ensureSessionGroup, groupCurrentSelection } from './store/use-session-groups'
 export {
   type StairPreviewPoint,
   useStairBuildPreview,
