@@ -90,7 +90,7 @@ export function recomputeOfferPriceByn(
   }
 }
 
-const WALL_SIDE_LABELS_RU: Record<OfferKpConfig['openings'][number]['wall'], string> = {
+export const WALL_SIDE_LABELS_RU: Record<OfferKpConfig['openings'][number]['wall'], string> = {
   north: 'север',
   south: 'юг',
   west: 'запад',
@@ -98,11 +98,11 @@ const WALL_SIDE_LABELS_RU: Record<OfferKpConfig['openings'][number]['wall'], str
 }
 
 /** "12345" → "12 345" with plain spaces — DejaVu has no narrow no-break space. */
-function formatByn(value: number): string {
+export function formatByn(value: number): string {
   return String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
 }
 
-function formatM(value: number): string {
+export function formatM(value: number): string {
   return String(Math.round(value * 100) / 100).replace('.', ',')
 }
 
@@ -195,7 +195,9 @@ export async function renderOfferKpPdf(offer: OfferKpInput): Promise<Buffer> {
 
   offer.config.modules.forEach((module, index) => {
     const hasSize = typeof module.width === 'number' && typeof module.length === 'number'
-    const sizeText = hasSize ? `${formatM(module.width as number)} × ${formatM(module.length as number)} м` : ''
+    const sizeText = hasSize
+      ? `${formatM(module.width as number)} × ${formatM(module.length as number)} м`
+      : ''
     const areaText = hasSize
       ? ` · ${formatM(Math.round((module.width as number) * (module.length as number) * 10) / 10)} м²`
       : ''
@@ -207,7 +209,9 @@ export async function renderOfferKpPdf(offer: OfferKpInput): Promise<Buffer> {
     )
   })
 
-  const moduleIndexById = new Map(offer.config.modules.map((module, index) => [module.id, index + 1]))
+  const moduleIndexById = new Map(
+    offer.config.modules.map((module, index) => [module.id, index + 1]),
+  )
   offer.config.openings.forEach((opening, index) => {
     const moduleNo = moduleIndexById.get(opening.moduleId)
     tableRow(

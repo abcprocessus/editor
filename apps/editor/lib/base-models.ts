@@ -32,17 +32,24 @@ const SIZE_EPS = 0.05
  */
 const FALLBACK_BYN_PER_M2 = Math.round(MODULE_PRICES_BYN.module_6x3 / (6 * 3))
 
-/** Price of one module by its plan footprint, orientation-agnostic. */
-export function modulePriceByn(widthM: number, lengthM: number): number {
+/** Catalog size id for a plan footprint, orientation-agnostic; null = non-standard. */
+export function moduleSizeIdFor(widthM: number, lengthM: number): ModuleSizeId | null {
   const long = Math.max(widthM, lengthM)
   const short = Math.min(widthM, lengthM)
   for (const size of MODULE_SIZES) {
     const sizeLong = Math.max(size.width, size.length)
     const sizeShort = Math.min(size.width, size.length)
     if (Math.abs(long - sizeLong) <= SIZE_EPS && Math.abs(short - sizeShort) <= SIZE_EPS) {
-      return MODULE_PRICES_BYN[size.id]
+      return size.id
     }
   }
+  return null
+}
+
+/** Price of one module by its plan footprint, orientation-agnostic. */
+export function modulePriceByn(widthM: number, lengthM: number): number {
+  const sizeId = moduleSizeIdFor(widthM, lengthM)
+  if (sizeId) return MODULE_PRICES_BYN[sizeId]
   return Math.round(widthM * lengthM * FALLBACK_BYN_PER_M2)
 }
 
