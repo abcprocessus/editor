@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { findOffer } from '@/lib/offer-inbox'
+import { guardStaffApi } from '@/lib/staff-auth'
 import { handoffOffer } from '@/lib/stroypilot-connector'
 
 export const dynamic = 'force-dynamic'
@@ -13,7 +14,9 @@ const OFFER_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
  * on every repeat (idempotency via offers/handoffs.jsonl); 502 when the CRM
  * is unreachable or rejects the flow.
  */
-export async function POST(_request: Request, context: { params: Promise<{ id: string }> }) {
+export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
+  const guard = guardStaffApi(request)
+  if (guard) return guard
   const { id } = await context.params
   if (!OFFER_ID_RE.test(id)) return NextResponse.json({ error: 'not_found' }, { status: 404 })
   const offer = await findOffer(id)

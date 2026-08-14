@@ -1,6 +1,8 @@
 import { existsSync } from 'node:fs'
 import type { Metadata } from 'next'
+import { cookies } from 'next/headers'
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 import { StaffHandoff } from '@/components/staff-handoff'
 import { StaffOpenConfig } from '@/components/staff-open-config'
 import { equipmentPackageById } from '@/lib/equipment-packages'
@@ -14,6 +16,7 @@ import {
 } from '@/lib/offer-inbox'
 import { formatByn, kpPdfPath, recomputeOfferPriceByn } from '@/lib/offer-kp'
 import { buildOfferSpec } from '@/lib/offer-spec'
+import { STAFF_COOKIE, staffAuthStatus } from '@/lib/staff-auth'
 import { readHandoffReceipts } from '@/lib/stroypilot-connector'
 import { cn } from '@/lib/utils'
 
@@ -43,6 +46,18 @@ export default async function StaffPage({
 }: {
   searchParams: Promise<{ offer?: string }>
 }) {
+  const authStatus = staffAuthStatus((await cookies()).get(STAFF_COOKIE)?.value)
+  if (authStatus === 'unauthorized') redirect('/staff/login')
+  if (authStatus === 'unconfigured') {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background px-4 text-foreground">
+        <p className="max-w-md rounded-lg border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-amber-700 text-sm dark:text-amber-400">
+          Доступ не настроен: на сервере не задан STAFF_PASSWORD.
+        </p>
+      </div>
+    )
+  }
+
   const { offer: selectedId } = await searchParams
   const offers = await readOffers()
   const handoffReceipts = await readHandoffReceipts()
@@ -79,7 +94,7 @@ export default async function StaffPage({
           className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-4 py-2.5 text-amber-700 text-sm dark:text-amber-400"
           data-testid="staff-banner"
         >
-          Внутренняя страница. Доступ будет ограничен.
+          Внутренняя страница. В production доступ по паролю (STAFF_PASSWORD).
         </p>
 
         {offers.length === 0 ? (

@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { CONTACT_CHANNELS } from '@/lib/offer-contact'
 import { kpPdfPath, offersDir, renderOfferKpPdf } from '@/lib/offer-kp'
+import { createKpAccessToken } from '@/lib/staff-auth'
 
 export const dynamic = 'force-dynamic'
 
@@ -91,7 +92,10 @@ export async function POST(request: Request) {
       clientPriceByn: record.priceByn,
     })
     await writeFile(kpPdfPath(record.id), pdf)
-    kpUrl = `/api/offers/${record.id}/kp`
+    // When the staff gate is active the client still gets their own KP via a
+    // per-offer token; with the gate open (dev) the bare URL works as before.
+    const kpToken = createKpAccessToken(record.id)
+    kpUrl = `/api/offers/${record.id}/kp${kpToken ? `?token=${kpToken}` : ''}`
   } catch (error) {
     console.error('[offers] KP PDF generation failed', error)
   }
