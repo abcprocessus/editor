@@ -19,6 +19,7 @@ import { restoreModuleSessionGroups } from '@/lib/module-factory'
 import { type PersistedSceneGraph, sceneGraphSignature } from '@/lib/scene-signature'
 import { cn } from '@/lib/utils'
 import { BuildTab } from './build-tab'
+import { PocConfigPanel } from './poc-config-panel'
 import { CommunityViewerToolbarLeft, CommunityViewerToolbarRight } from './viewer-toolbar'
 
 export interface SceneMeta {
@@ -259,6 +260,9 @@ export function SceneLoader({ initialScene, meta }: SceneLoaderProps) {
         >
           All scenes
         </Link>
+      </div>
+      <div className="pointer-events-none absolute right-4 bottom-24 z-40">
+        <PocConfigPanel />
       </div>
       <Editor
         disablePostFx={lightPreview}

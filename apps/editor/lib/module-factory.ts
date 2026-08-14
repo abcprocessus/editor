@@ -20,6 +20,12 @@ export type ModuleFactoryOptions = {
   length?: number
   /** Wall height, meters. */
   height?: number
+  /**
+   * Explicit plan origin (the module's min-X/min-Z corner, wall centerlines).
+   * Skips the free-spot search — config import re-creates modules exactly
+   * where the exported scene had them.
+   */
+  origin?: [number, number]
 }
 
 const MODULE_DEFAULTS = { width: 6, length: 3, height: 2.5 } as const
@@ -108,7 +114,7 @@ export function insertModule(options: ModuleFactoryOptions = {}): AnyNodeId[] | 
   if (!levelId) return null
 
   const moduleId = generateId('module')
-  const [x, z] = findFreeOrigin(useScene.getState().nodes, levelId, width, length)
+  const [x, z] = options.origin ?? findFreeOrigin(useScene.getState().nodes, levelId, width, length)
   const corners: [number, number][] = [
     [x, z],
     [x + width, z],

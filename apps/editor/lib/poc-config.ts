@@ -1,0 +1,253 @@
+import {
+  type AnyNode,
+  type AnyNodeId,
+  useScene,
+  type WallNode,
+  WindowNode,
+} from '@pascal-app/core'
+import { insertModule } from './module-factory'
+
+/** POC pricing — the single place the demo constants live (BYN). */
+export const POC_PRICES_BYN = {
+  module: 9800,
+  window: 450,
+} as const
+
+/**
+ * Sill height (meters, floor → window BOTTOM) for windows re-created from a
+ * config. The config schema carries no Y, so import lands every window at the
+ * editor's default sill — matches the window tool's floor-click default.
+ */
+const IMPORT_SILL_M = 0.5
+
+export type PocWallSide = 'north' | 'south' | 'east' | 'west'
+
+export type PocConfig = {
+  schemaVersion: 'poc-1'
+  modules: { id: string; origin: [number, number]; rotationDeg: number }[]
+  openings: {
+    moduleId: string
+    wall: PocWallSide
+    type: 'window'
+    width: number
+    height: number
+    /** Window CENTER offset from the host wall's start, wall-local meters. */
+    positionX: number
+  }[]
+}
+
+function moduleIdOf(node: AnyNode | undefined): string | null {
+  if (node?.type !== 'wall') return null
+  const metadata = node.metadata
+  const moduleId =
+    metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+      ? (metadata as Record<string, unknown>).moduleId
+      : undefined
+  return typeof moduleId === 'string' && moduleId.length > 0 ? moduleId : null
+}
+
+function groupModuleWalls(nodes: Record<AnyNodeId, AnyNode>): Map<string, WallNode[]> {
+  const byModule = new Map<string, WallNode[]>()
+  for (const node of Object.values(nodes)) {
+    const moduleId = moduleIdOf(node)
+    if (!moduleId) continue
+    const walls = byModule.get(moduleId) ?? []
+    walls.push(node as WallNode)
+    byModule.set(moduleId, walls)
+  }
+  return byModule
+}
+
+/**
+ * Side-of-module for each wall, from the wall midpoint relative to the
+ * footprint center: -Z = north, +Z = south, +X = east, -X = west. The SAME
+ * mapping runs on export and on import, so `wall: 'north'` round-trips to the
+ * matching wall of the re-created module regardless of wall creation order.
+ */
+export function classifyModuleWallSides(walls: WallNode[]): Map<string, PocWallSide> {
+  let minX = Number.POSITIVE_INFINITY
+  let minZ = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let maxZ = Number.NEGATIVE_INFINITY
+  for (const wall of walls) {
+    for (const [x, z] of [wall.start, wall.end]) {
+      minX = Math.min(minX, x)
+      maxX = Math.max(maxX, x)
+      minZ = Math.min(minZ, z)
+      maxZ = Math.max(maxZ, z)
+    }
+  }
+  const centerX = (minX + maxX) / 2
+  const centerZ = (minZ + maxZ) / 2
+  const sides = new Map<string, PocWallSide>()
+  for (const wall of walls) {
+    const midX = (wall.start[0] + wall.end[0]) / 2 - centerX
+    const midZ = (wall.start[1] + wall.end[1]) / 2 - centerZ
+    const side: PocWallSide =
+      Math.abs(midX) > Math.abs(midZ)
+        ? midX > 0
+          ? 'east'
+          : 'west'
+        : midZ > 0
+          ? 'south'
+          : 'north'
+    sides.set(wall.id, side)
+  }
+  return sides
+}
+
+/** Windows hosted on module walls, with their module id. */
+function moduleWindows(
+  nodes: Record<AnyNodeId, AnyNode>,
+): { window: WindowNode; wall: WallNode; moduleId: string }[] {
+  const result: { window: WindowNode; wall: WallNode; moduleId: string }[] = []
+  for (const node of Object.values(nodes)) {
+    if (node?.type !== 'window') continue
+    // The window tool parks an `isTransient` draft on the wall while the user
+    // aims — not a real window yet, keep it out of counts and exports.
+    const metadata = node.metadata
+    if (
+      metadata &&
+      typeof metadata === 'object' &&
+      !Array.isArray(metadata) &&
+      (metadata as Record<string, unknown>).isTransient
+    ) {
+      continue
+    }
+    const wall = node.parentId ? nodes[node.parentId as AnyNodeId] : undefined
+    const moduleId = moduleIdOf(wall)
+    if (!moduleId) continue
+    result.push({ window: node as WindowNode, wall: wall as WallNode, moduleId })
+  }
+  return result
+}
+
+export function pocStats(nodes: Record<AnyNodeId, AnyNode>): {
+  modules: number
+  windows: number
+  priceByn: number
+} {
+  const modules = groupModuleWalls(nodes).size
+  const windows = moduleWindows(nodes).length
+  return {
+    modules,
+    windows,
+    priceByn: modules * POC_PRICES_BYN.module + windows * POC_PRICES_BYN.window,
+  }
+}
+
+/**
+ * Serialize the current scene's modules + module windows. `origin` is the
+ * min-X/min-Z wall-centerline corner (the same convention `insertModule`
+ * accepts back). Modules are always axis-aligned rectangles in this POC, so
+ * `rotationDeg` is emitted as 0.
+ */
+export function derivePocConfig(nodes: Record<AnyNodeId, AnyNode>): PocConfig {
+  const modules: PocConfig['modules'] = []
+  const openings: PocConfig['openings'] = []
+  const byModule = groupModuleWalls(nodes)
+
+  for (const [moduleId, walls] of byModule) {
+    let minX = Number.POSITIVE_INFINITY
+    let minZ = Number.POSITIVE_INFINITY
+    for (const wall of walls) {
+      for (const [x, z] of [wall.start, wall.end]) {
+        minX = Math.min(minX, x)
+        minZ = Math.min(minZ, z)
+      }
+    }
+    modules.push({
+      id: moduleId,
+      origin: [Math.round(minX * 1000) / 1000, Math.round(minZ * 1000) / 1000],
+      rotationDeg: 0,
+    })
+  }
+
+  const sidesByModule = new Map<string, Map<string, PocWallSide>>()
+  for (const [moduleId, walls] of byModule) {
+    sidesByModule.set(moduleId, classifyModuleWallSides(walls))
+  }
+  for (const { window: win, wall, moduleId } of moduleWindows(nodes)) {
+    const side = sidesByModule.get(moduleId)?.get(wall.id)
+    if (!side) continue
+    openings.push({
+      moduleId,
+      wall: side,
+      type: 'window',
+      width: Math.round(win.width * 1000) / 1000,
+      height: Math.round(win.height * 1000) / 1000,
+      positionX: Math.round(win.position[0] * 1000) / 1000,
+    })
+  }
+
+  return { schemaVersion: 'poc-1', modules, openings }
+}
+
+/**
+ * Replace the scene's modules with the configuration: deletes every wall
+ * stamped with a `metadata.moduleId` (children — doors/windows — cascade, and
+ * space detection retires the auto slab/ceiling), then re-creates each module
+ * via `insertModule` at its exported origin and re-attaches its windows.
+ * Re-created modules get FRESH module ids; the config `id` only links
+ * openings to their module within the file.
+ */
+export function applyPocConfig(config: PocConfig): { modules: number; windows: number } {
+  if (config.schemaVersion !== 'poc-1') {
+    throw new Error(`Unsupported schemaVersion: ${String(config.schemaVersion)}`)
+  }
+
+  const scene = useScene.getState()
+  const staleWallIds = Object.values(scene.nodes)
+    .filter((node) => moduleIdOf(node) !== null)
+    .map((node) => node.id as AnyNodeId)
+  if (staleWallIds.length > 0) scene.deleteNodes(staleWallIds)
+
+  let createdModules = 0
+  let createdWindows = 0
+  for (const moduleConfig of config.modules) {
+    const wallIds = insertModule({ origin: moduleConfig.origin })
+    if (!wallIds || wallIds.length === 0) continue
+    createdModules += 1
+
+    const nodes = useScene.getState().nodes
+    const walls = wallIds
+      .map((id) => nodes[id])
+      .filter((node): node is WallNode => node?.type === 'wall')
+    const sides = classifyModuleWallSides(walls)
+    const wallBySide = new Map<PocWallSide, WallNode>()
+    for (const wall of walls) {
+      const side = sides.get(wall.id)
+      if (side) wallBySide.set(side, wall)
+    }
+
+    for (const opening of config.openings) {
+      if (opening.moduleId !== moduleConfig.id || opening.type !== 'window') continue
+      const wall = wallBySide.get(opening.wall)
+      if (!wall) continue
+      const windowNode = WindowNode.parse({
+        position: [opening.positionX, IMPORT_SILL_M + opening.height / 2, 0],
+        side: 'front',
+        wallId: wall.id,
+        parentId: wall.id,
+        width: opening.width,
+        height: opening.height,
+      })
+      const state = useScene.getState()
+      state.createNode(windowNode, wall.id as AnyNodeId)
+      state.dirtyNodes.add(windowNode.id as AnyNodeId)
+      state.dirtyNodes.add(wall.id as AnyNodeId)
+      createdWindows += 1
+    }
+  }
+  return { modules: createdModules, windows: createdWindows }
+}
+
+// POC debug handle — lets scripted E2E checks drive export/import without the
+// browser file dialog. Dev-only; stripped from production bundles.
+if (typeof window !== 'undefined' && process.env.NODE_ENV !== 'production') {
+  ;(window as unknown as Record<string, unknown>).__pocConfig = {
+    derive: () => derivePocConfig(useScene.getState().nodes),
+    apply: applyPocConfig,
+    stats: () => pocStats(useScene.getState().nodes),
+  }
+}
