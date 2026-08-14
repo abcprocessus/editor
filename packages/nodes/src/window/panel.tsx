@@ -5,6 +5,7 @@ import {
   type AnyNodeId,
   useInteractive,
   useScene,
+  type WallNode,
   WindowNode,
 } from '@pascal-app/core'
 import {
@@ -91,6 +92,13 @@ const shapedWindowTypes = new Set<WindowNode['windowType']>([
 
 const silllessWindowTypes = new Set<WindowNode['windowType']>(['bay', 'bow'])
 
+/**
+ * Minimum distance kept between a window edge and either end of the host
+ * wall when editing X_pos numerically — the CSG cutout must not touch the
+ * wall miters.
+ */
+const WINDOW_EDGE_MARGIN_M = 0.3
+
 export default function WindowPanel() {
   const selectedId = useViewer((s) => s.selection.selectedIds[0])
   const setSelection = useViewer((s) => s.setSelection)
@@ -104,6 +112,13 @@ export default function WindowPanel() {
 
   const node = useScene((s) =>
     selectedId ? (s.nodes[selectedId as AnyNode['id']] as WindowNode | undefined) : undefined,
+  )
+
+  // Host wall (when wall-mounted) — bounds the X_pos field: position[0] is the
+  // window CENTER in wall-local meters from `wall.start`, and the window must
+  // stay within the wall run minus the edge margin.
+  const hostWall = useScene((s) =>
+    node?.parentId ? s.nodes[node.parentId as AnyNodeId] : undefined,
   )
 
   // Panel slider-drag fix recipe (plans/editor-node-registry.md). Without
@@ -253,6 +268,21 @@ export default function WindowPanel() {
 
   if (!(node && node.type === 'window' && selectedId)) return null
 
+  const wall = hostWall?.type === 'wall' ? (hostWall as WallNode) : null
+  const wallRunLength = wall
+    ? Math.hypot(wall.end[0] - wall.start[0], wall.end[1] - wall.start[1])
+    : null
+  // X_pos bounds for a wall-mounted window: center stays in
+  // [margin + width/2, run − margin − width/2]. A wall too short for the
+  // margins collapses the range to its midpoint.
+  const posXBounds = (() => {
+    if (wallRunLength === null) return null
+    const min = WINDOW_EDGE_MARGIN_M + node.width / 2
+    const max = wallRunLength - WINDOW_EDGE_MARGIN_M - node.width / 2
+    if (max <= min) return { min: wallRunLength / 2, max: wallRunLength / 2 }
+    return { min, max }
+  })()
+
   const numCols = node.columnRatios.length
   const numRows = node.rowRatios.length
 
@@ -342,6 +372,20 @@ export default function WindowPanel() {
       const nextArchHeight = Math.min(Math.max(archHeight, 0.05), Math.max(nextHeight, 0.05))
       if (Math.abs(nextArchHeight - archHeight) > 1e-6) {
         nextUpdates.archHeight = nextArchHeight
+      }
+    }
+
+    // Growing a wall-mounted window can push its edge past the wall's edge
+    // margin — re-clamp the center so the opening stays inside the run.
+    if (wallRunLength !== null && updates.width !== undefined) {
+      const nextMin = WINDOW_EDGE_MARGIN_M + nextWidth / 2
+      const nextMax = wallRunLength - WINDOW_EDGE_MARGIN_M - nextWidth / 2
+      const clampedX =
+        nextMax <= nextMin
+          ? wallRunLength / 2
+          : Math.min(Math.max(node.position[0], nextMin), nextMax)
+      if (Math.abs(clampedX - node.position[0]) > 1e-6) {
+        nextUpdates.position = [clampedX, node.position[1], node.position[2]]
       }
     }
 
@@ -529,6 +573,8 @@ export default function WindowPanel() {
               X<sub className="ml-[1px] text-[11px] opacity-70">pos</sub>
             </>
           }
+          max={posXBounds?.max}
+          min={posXBounds?.min}
           onChange={(v) => handleUpdate({ position: [v, node.position[1], node.position[2]] })}
           precision={2}
           step={0.1}
