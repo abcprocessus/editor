@@ -1,5 +1,5 @@
 import { type AnyNode, type AnyNodeId, useScene, type WallNode, WindowNode } from '@pascal-app/core'
-import { modulePriceByn } from './base-models'
+import { modulePriceByn, POC_PRICES_BYN } from './base-models'
 import {
   DEFAULT_EQUIPMENT_PACKAGE,
   type EquipmentPackageId,
@@ -13,14 +13,6 @@ import {
   polygonBounds,
   rectContains,
 } from './module-factory'
-
-/**
- * POC pricing for non-module items (BYN). Module prices are per-size —
- * see `MODULE_PRICES_BYN` / `modulePriceByn` in `base-models.ts`.
- */
-export const POC_PRICES_BYN = {
-  window: 450,
-} as const
 
 /**
  * Sill height (meters, floor → window BOTTOM) for windows re-created from a

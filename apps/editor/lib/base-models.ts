@@ -5,6 +5,11 @@
 
 export type ModuleSizeId = 'module_6x3' | 'module_20ft' | 'module_40ft'
 
+/** POC pricing for non-module items (BYN) — pure data, shared with the offers API. */
+export const POC_PRICES_BYN = {
+  window: 450,
+} as const
+
 /** Per-size module prices (BYN) — a 40ft container is not a 6×3 bay. */
 export const MODULE_PRICES_BYN: Record<ModuleSizeId, number> = {
   module_6x3: 9800,

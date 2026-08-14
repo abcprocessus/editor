@@ -24,7 +24,7 @@ import { useSearchParams } from 'next/navigation'
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { Vector3 } from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { BASE_MODELS, type BaseModel } from '@/lib/base-models'
+import { BASE_MODELS, type BaseModel, POC_PRICES_BYN } from '@/lib/base-models'
 import {
   addClientModule,
   addClientWindow,
@@ -51,7 +51,6 @@ import {
   currentEquipmentPackageId,
   derivePocConfig,
   listPocModules,
-  POC_PRICES_BYN,
   type PocWallSide,
   pocStats,
 } from '@/lib/poc-config'
@@ -780,7 +779,7 @@ function OfferModal({ onClose }: { onClose: () => void }) {
   const [phone, setPhone] = useState('')
   const [agreed, setAgreed] = useState(false)
   const [sending, setSending] = useState(false)
-  const [done, setDone] = useState<{ id: string | null } | null>(null)
+  const [done, setDone] = useState<{ id: string | null; kpUrl: string | null } | null>(null)
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -799,8 +798,11 @@ function OfferModal({ onClose }: { onClose: () => void }) {
         body: JSON.stringify(offer),
       })
       if (!response.ok) throw new Error(`offers API responded ${response.status}`)
-      const data = (await response.json()) as { id?: unknown }
-      setDone({ id: typeof data.id === 'string' ? data.id : null })
+      const data = (await response.json()) as { id?: unknown; kpUrl?: unknown }
+      setDone({
+        id: typeof data.id === 'string' ? data.id : null,
+        kpUrl: typeof data.kpUrl === 'string' ? data.kpUrl : null,
+      })
     } catch {
       const blob = new Blob([JSON.stringify(offer, null, 2)], { type: 'application/json' })
       const url = URL.createObjectURL(blob)
@@ -809,7 +811,7 @@ function OfferModal({ onClose }: { onClose: () => void }) {
       anchor.download = `offer-${Date.now()}.json`
       anchor.click()
       URL.revokeObjectURL(url)
-      setDone({ id: null })
+      setDone({ id: null, kpUrl: null })
     } finally {
       setSending(false)
     }
@@ -826,6 +828,17 @@ function OfferModal({ onClose }: { onClose: () => void }) {
               <p className="mt-1 text-muted-foreground text-xs" data-testid="client-offer-id">
                 Заявка №{done.id.slice(0, 8)}
               </p>
+            )}
+            {done.kpUrl && (
+              <a
+                className="mt-4 block w-full rounded-xl bg-primary px-4 py-2.5 font-semibold text-primary-foreground text-sm shadow-sm transition-colors hover:bg-primary/90"
+                data-testid="client-offer-kp"
+                href={done.kpUrl}
+                rel="noreferrer"
+                target="_blank"
+              >
+                Скачать КП (PDF)
+              </a>
             )}
             <button
               className="mt-4 w-full rounded-xl border border-border bg-accent px-4 py-2.5 font-medium text-sm hover:bg-accent/80"

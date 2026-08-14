@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
-import { appendFile, mkdir } from 'node:fs/promises'
+import { appendFile, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
+import { kpPdfPath, offersDir, renderOfferKpPdf } from '@/lib/offer-kp'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,31 +12,36 @@ const offerSchema = z.object({
     name: z.string().trim().min(2).max(200),
     phone: z.string().trim().min(7).max(50),
   }),
-  // The config is stored verbatim for the manager; only the envelope that
-  // makes an offer actionable is enforced here.
+  // The config is stored verbatim for the manager; the envelope enforced here
+  // is what makes an offer actionable AND priceable server-side (the KP PDF
+  // recomputes the total from module sizes and openings).
   config: z.looseObject({
     schemaVersion: z.literal('poc-1'),
-    modules: z.array(z.unknown()).min(1),
+    package: z.string().optional(),
+    modules: z
+      .array(
+        z.looseObject({
+          id: z.string(),
+          width: z.number().positive().max(100).optional(),
+          length: z.number().positive().max(100).optional(),
+        }),
+      )
+      .min(1),
+    openings: z
+      .array(
+        z.looseObject({
+          moduleId: z.string(),
+          wall: z.enum(['north', 'south', 'east', 'west']),
+          type: z.literal('window'),
+          width: z.number().positive(),
+          height: z.number().positive(),
+          positionX: z.number(),
+        }),
+      )
+      .default([]),
   }),
   priceByn: z.number().finite().nonnegative(),
 })
-
-/**
- * The offers inbox lives at the repo root (`<root>/offers/offers.jsonl`),
- * outside the app tree — it holds PII and must not end up in a build or in
- * git. `next dev` runs with cwd = `apps/editor`, so walk up to the workspace
- * root marker.
- */
-function offersFilePath(): string {
-  let dir = process.cwd()
-  for (let i = 0; i < 6; i += 1) {
-    if (existsSync(path.join(dir, 'turbo.json'))) return path.join(dir, 'offers', 'offers.jsonl')
-    const parent = path.dirname(dir)
-    if (parent === dir) break
-    dir = parent
-  }
-  return path.join(process.cwd(), 'offers', 'offers.jsonl')
-}
 
 export async function POST(request: Request) {
   let body: unknown
@@ -65,9 +70,29 @@ export async function POST(request: Request) {
     priceByn: parsed.data.priceByn,
   }
 
-  const filePath = offersFilePath()
-  await mkdir(path.dirname(filePath), { recursive: true })
-  await appendFile(filePath, `${JSON.stringify(record)}\n`, 'utf8')
+  const dir = offersDir()
+  await mkdir(dir, { recursive: true })
+  await appendFile(path.join(dir, 'offers.jsonl'), `${JSON.stringify(record)}\n`, 'utf8')
 
-  return NextResponse.json({ ok: true, id: record.id }, { status: 201 })
+  // The KP is a nicety on top of the stored lead — a PDF failure must never
+  // turn a captured offer into a client-side error (and a JSON re-download).
+  let kpUrl: string | null = null
+  try {
+    const pdf = await renderOfferKpPdf({
+      id: record.id,
+      receivedAt: record.receivedAt,
+      contact: record.contact,
+      config: parsed.data.config,
+      clientPriceByn: record.priceByn,
+    })
+    await writeFile(kpPdfPath(record.id), pdf)
+    kpUrl = `/api/offers/${record.id}/kp`
+  } catch (error) {
+    console.error('[offers] KP PDF generation failed', error)
+  }
+
+  return NextResponse.json(
+    { ok: true, id: record.id, ...(kpUrl ? { kpUrl } : {}) },
+    { status: 201 },
+  )
 }
