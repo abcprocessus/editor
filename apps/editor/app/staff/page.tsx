@@ -4,7 +4,14 @@ import Link from 'next/link'
 import { StaffHandoff } from '@/components/staff-handoff'
 import { StaffOpenConfig } from '@/components/staff-open-config'
 import { equipmentPackageById } from '@/lib/equipment-packages'
-import { formatOfferDateRu, maskPhone, readOffers, type StoredOffer } from '@/lib/offer-inbox'
+import { CONTACT_CHANNEL_LABELS_RU } from '@/lib/offer-contact'
+import {
+  formatOfferDateRu,
+  maskEmail,
+  maskPhone,
+  readOffers,
+  type StoredOffer,
+} from '@/lib/offer-inbox'
 import { formatByn, kpPdfPath, recomputeOfferPriceByn } from '@/lib/offer-kp'
 import { buildOfferSpec } from '@/lib/offer-spec'
 import { readHandoffReceipts } from '@/lib/stroypilot-connector'
@@ -87,7 +94,8 @@ export default async function StaffPage({
                   <th className={HEAD_CELL}>№</th>
                   <th className={HEAD_CELL}>Дата</th>
                   <th className={HEAD_CELL}>Имя</th>
-                  <th className={HEAD_CELL}>Телефон</th>
+                  <th className={HEAD_CELL}>Контакты</th>
+                  <th className={HEAD_CELL}>Город</th>
                   <th className={HEAD_CELL}>Мод./окон</th>
                   <th className={HEAD_CELL}>Комплектация</th>
                   <th className={HEAD_CELL}>Цена, BYN</th>
@@ -107,8 +115,19 @@ export default async function StaffPage({
                       </td>
                       <td className={CELL}>{offer.contact.name}</td>
                       <td className={cn(CELL, 'whitespace-nowrap font-mono text-xs')}>
-                        {maskPhone(offer.contact.phone)}
+                        <span className="block">{maskPhone(offer.contact.phone)}</span>
+                        {offer.contact.email && (
+                          <span className="block text-muted-foreground">
+                            {maskEmail(offer.contact.email)}
+                          </span>
+                        )}
+                        {offer.contact.channel && (
+                          <span className="block font-sans text-muted-foreground">
+                            {CONTACT_CHANNEL_LABELS_RU[offer.contact.channel]}
+                          </span>
+                        )}
                       </td>
+                      <td className={cn(CELL, 'whitespace-nowrap')}>{offer.contact.city ?? '—'}</td>
                       <td className={cn(CELL, 'whitespace-nowrap')}>
                         {offer.config.modules.length} / {offer.config.openings.length}
                       </td>
@@ -168,7 +187,16 @@ export default async function StaffPage({
                 <p className="text-muted-foreground text-sm">
                   {formatOfferDateRu(selected.receivedAt)} · {selected.contact.name} ·{' '}
                   {maskPhone(selected.contact.phone)}
+                  {selected.contact.email && ` · ${maskEmail(selected.contact.email)}`}
+                  {selected.contact.city && ` · ${selected.contact.city}`}
+                  {selected.contact.channel &&
+                    ` · связь: ${CONTACT_CHANNEL_LABELS_RU[selected.contact.channel]}`}
                 </p>
+                {selected.contact.comment && (
+                  <p className="mt-1 max-w-2xl text-muted-foreground text-sm">
+                    Комментарий: {selected.contact.comment}
+                  </p>
+                )}
               </div>
               <a
                 className="rounded-md border border-border bg-background px-3 py-1.5 font-medium text-sm hover:bg-accent/40"

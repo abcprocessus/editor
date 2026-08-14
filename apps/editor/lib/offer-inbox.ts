@@ -10,13 +10,23 @@
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { type ContactChannel, isContactChannel } from './offer-contact'
 import { offersDir } from './offer-kp'
 import type { PocConfig } from './poc-config'
+
+export type StoredOfferContact = {
+  name: string
+  phone: string
+  email?: string
+  city?: string
+  channel?: ContactChannel
+  comment?: string
+}
 
 export type StoredOffer = {
   id: string
   receivedAt: string
-  contact: { name: string; phone: string }
+  contact: StoredOfferContact
   /**
    * Stored verbatim by the API; the envelope (schemaVersion, modules array)
    * was validated at intake, so the wire type is trusted here.
@@ -44,10 +54,19 @@ function parseOfferLine(line: string): StoredOffer | null {
   }
   if (!isRecord(config) || !Array.isArray(config.modules)) return null
   if (typeof priceByn !== 'number' || !Number.isFinite(priceByn)) return null
+  const optionalString = (value: unknown): string | undefined =>
+    typeof value === 'string' && value.length > 0 ? value : undefined
   return {
     id,
     receivedAt,
-    contact: { name: contact.name, phone: contact.phone },
+    contact: {
+      name: contact.name,
+      phone: contact.phone,
+      email: optionalString(contact.email),
+      city: optionalString(contact.city),
+      channel: isContactChannel(contact.channel) ? contact.channel : undefined,
+      comment: optionalString(contact.comment),
+    },
     config: {
       ...(config as unknown as PocConfig),
       openings: Array.isArray(config.openings) ? (config.openings as PocConfig['openings']) : [],
@@ -88,6 +107,17 @@ export function maskPhone(phone: string): string {
     }
     return digit
   })
+}
+
+/** Keep the first character of the local part and the domain's registrable tail: `anna@domain.com` → `a•••@d.com`. */
+export function maskEmail(email: string): string {
+  const at = email.indexOf('@')
+  if (at <= 0) return '•••'
+  const domain = email.slice(at + 1)
+  const lastDot = domain.lastIndexOf('.')
+  const maskedDomain =
+    lastDot > 0 ? `${domain[0]}${domain.slice(lastDot)}` : `${domain[0] ?? ''}•••`
+  return `${email[0]}•••@${maskedDomain}`
 }
 
 /** `2026-08-14T12:43:03.814Z` → `14.08.2026 15:43` (server-local time). */

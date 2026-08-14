@@ -3,6 +3,7 @@ import { appendFile, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
+import { CONTACT_CHANNELS } from '@/lib/offer-contact'
 import { kpPdfPath, offersDir, renderOfferKpPdf } from '@/lib/offer-kp'
 
 export const dynamic = 'force-dynamic'
@@ -11,6 +12,10 @@ const offerSchema = z.object({
   contact: z.object({
     name: z.string().trim().min(2).max(200),
     phone: z.string().trim().min(7).max(50),
+    email: z.email().trim().max(200).optional(),
+    city: z.string().trim().min(1).max(120).optional(),
+    channel: z.enum(CONTACT_CHANNELS).optional(),
+    comment: z.string().trim().max(500).optional(),
   }),
   // The config is stored verbatim for the manager; the envelope enforced here
   // is what makes an offer actionable AND priceable server-side (the KP PDF

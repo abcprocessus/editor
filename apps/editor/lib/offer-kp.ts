@@ -18,6 +18,7 @@ import PDFDocument from 'pdfkit/js/pdfkit.standalone.js'
 import { modulePriceByn, windowPriceByn } from './base-models'
 import { applyCatalogMirrorPrices } from './catalog-mirror'
 import { equipmentPackageById } from './equipment-packages'
+import { CONTACT_CHANNEL_LABELS_RU, type ContactChannel } from './offer-contact'
 
 /** Wire shape of a poc-1 offer config, as validated by the offers API. */
 export type OfferKpConfig = {
@@ -36,7 +37,14 @@ export type OfferKpConfig = {
 export type OfferKpInput = {
   id: string
   receivedAt: string
-  contact: { name: string; phone: string }
+  contact: {
+    name: string
+    phone: string
+    email?: string
+    city?: string
+    channel?: ContactChannel
+    comment?: string
+  }
   config: OfferKpConfig
   /** Price the client submitted (shown in the configurator). */
   clientPriceByn: number
@@ -190,6 +198,12 @@ export async function renderOfferKpPdf(offer: OfferKpInput): Promise<Buffer> {
   doc.moveDown(0.3)
   doc.font('kp').fontSize(10).text(`Имя: ${offer.contact.name}`)
   doc.text(`Телефон: ${offer.contact.phone}`)
+  if (offer.contact.email) doc.text(`Email: ${offer.contact.email}`)
+  if (offer.contact.city) doc.text(`Город: ${offer.contact.city}`)
+  if (offer.contact.channel) {
+    doc.text(`Способ связи: ${CONTACT_CHANNEL_LABELS_RU[offer.contact.channel]}`)
+  }
+  if (offer.contact.comment) doc.text(`Комментарий: ${offer.contact.comment}`)
   doc.moveDown(1)
 
   // — Состав —

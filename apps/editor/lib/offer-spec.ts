@@ -9,6 +9,7 @@
 
 import { type ModuleSizeId, modulePriceByn, moduleSizeIdFor, windowPriceByn } from './base-models'
 import { equipmentPackageById } from './equipment-packages'
+import { CONTACT_CHANNEL_LABELS_RU } from './offer-contact'
 import { formatOfferDateRu, type StoredOffer } from './offer-inbox'
 import {
   formatByn,
@@ -118,9 +119,14 @@ export function offerSpecCsv(offer: StoredOffer, spec: OfferSpec): string {
     ['Заявка', offer.id.slice(0, 8)],
     ['Дата', formatOfferDateRu(offer.receivedAt)],
     ['Клиент', offer.contact.name],
-    [],
-    ['№', 'Раздел', 'Наименование', 'Характеристики', 'Цена, BYN'],
   ]
+  if (offer.contact.email) lines.push(['Email', offer.contact.email])
+  if (offer.contact.city) lines.push(['Город', offer.contact.city])
+  if (offer.contact.channel) {
+    lines.push(['Способ связи', CONTACT_CHANNEL_LABELS_RU[offer.contact.channel]])
+  }
+  if (offer.contact.comment) lines.push(['Комментарий', offer.contact.comment])
+  lines.push([], ['№', 'Раздел', 'Наименование', 'Характеристики', 'Цена, BYN'])
   spec.rows.forEach((row, index) => {
     lines.push([
       String(index + 1),

@@ -54,6 +54,11 @@ import {
 } from '@/lib/client-mode'
 import { EQUIPMENT_PACKAGES } from '@/lib/equipment-packages'
 import {
+  CONTACT_CHANNEL_LABELS_RU,
+  CONTACT_CHANNELS,
+  type ContactChannel,
+} from '@/lib/offer-contact'
+import {
   currentEquipmentPackageId,
   derivePocConfig,
   listPocModules,
@@ -837,6 +842,10 @@ function EquipmentPanel() {
 function OfferModal({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
+  const [email, setEmail] = useState('')
+  const [city, setCity] = useState('')
+  const [channel, setChannel] = useState<ContactChannel>('call')
+  const [comment, setComment] = useState('')
   const [agreed, setAgreed] = useState(false)
   const [sending, setSending] = useState(false)
   const [done, setDone] = useState<{ id: string | null; kpUrl: string | null } | null>(null)
@@ -852,7 +861,14 @@ function OfferModal({ onClose }: { onClose: () => void }) {
     if (!(name.trim() && phone.trim() && agreed) || sending) return
     const nodes = useScene.getState().nodes
     const offer = {
-      contact: { name: name.trim(), phone: phone.trim() },
+      contact: {
+        name: name.trim(),
+        phone: phone.trim(),
+        ...(email.trim() ? { email: email.trim() } : {}),
+        ...(city.trim() ? { city: city.trim() } : {}),
+        channel,
+        ...(comment.trim() ? { comment: comment.trim().slice(0, 500) } : {}),
+      },
       config: derivePocConfig(nodes),
       priceByn: pocStats(nodes).priceByn,
     }
@@ -981,6 +997,77 @@ function OfferModal({ onClose }: { onClose: () => void }) {
                     required
                     type="tel"
                     value={phone}
+                  />
+                </label>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="flex flex-col gap-1">
+                    <span className="font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
+                      Email <span className="normal-case">(необязательно)</span>
+                    </span>
+                    <input
+                      className="rounded-lg border border-border bg-card px-3 py-2.5 text-sm outline-none transition-colors focus:border-primary"
+                      data-testid="client-offer-email"
+                      onChange={(event) => setEmail(event.target.value)}
+                      placeholder="you@example.com"
+                      type="email"
+                      value={email}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
+                      Город <span className="normal-case">(необязательно)</span>
+                    </span>
+                    <input
+                      className="rounded-lg border border-border bg-card px-3 py-2.5 text-sm outline-none transition-colors focus:border-primary"
+                      data-testid="client-offer-city"
+                      onChange={(event) => setCity(event.target.value)}
+                      placeholder="Минск"
+                      type="text"
+                      value={city}
+                    />
+                  </label>
+                </div>
+                <fieldset className="flex flex-col gap-1.5">
+                  <legend className="font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
+                    Способ связи
+                  </legend>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {CONTACT_CHANNELS.map((id) => (
+                      <label
+                        className={cn(
+                          'cursor-pointer rounded-lg border px-3 py-1.5 text-sm transition-colors',
+                          channel === id
+                            ? 'border-primary bg-accent font-medium'
+                            : 'border-border hover:bg-accent/40',
+                        )}
+                        key={id}
+                      >
+                        <input
+                          checked={channel === id}
+                          className="sr-only"
+                          data-testid={`client-offer-channel-${id}`}
+                          name="contact-channel"
+                          onChange={() => setChannel(id)}
+                          type="radio"
+                          value={id}
+                        />
+                        {CONTACT_CHANNEL_LABELS_RU[id]}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <label className="flex flex-col gap-1">
+                  <span className="font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
+                    Комментарий <span className="normal-case">(необязательно)</span>
+                  </span>
+                  <textarea
+                    className="min-h-16 resize-y rounded-lg border border-border bg-card px-3 py-2.5 text-sm outline-none transition-colors focus:border-primary"
+                    data-testid="client-offer-comment"
+                    maxLength={500}
+                    onChange={(event) => setComment(event.target.value)}
+                    placeholder="Пожелания к дому, участок, сроки…"
+                    rows={3}
+                    value={comment}
                   />
                 </label>
                 <label className="flex items-start gap-2 text-muted-foreground text-xs">
