@@ -7,7 +7,7 @@
  * recompute, never on the scene store.
  */
 
-import { type ModuleSizeId, modulePriceByn, moduleSizeIdFor, POC_PRICES_BYN } from './base-models'
+import { type ModuleSizeId, modulePriceByn, moduleSizeIdFor, windowPriceByn } from './base-models'
 import { equipmentPackageById } from './equipment-packages'
 import { formatOfferDateRu, type StoredOffer } from './offer-inbox'
 import {
@@ -75,7 +75,7 @@ export function buildOfferSpec(config: OfferKpConfig, clientPriceByn: number): O
       section: 'Окно',
       name: `Окно ${index + 1} — ${WALL_SIDE_LABELS_RU[opening.wall]}`,
       details: `${formatM(opening.width)} × ${formatM(opening.height)} м · модуль ${moduleNo ?? '—'} · позиция ${formatM(opening.positionX)} м`,
-      priceByn: POC_PRICES_BYN.window,
+      priceByn: windowPriceByn(),
     })
   })
 

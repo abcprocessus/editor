@@ -21,10 +21,16 @@ import { useThree } from '@react-three/fiber'
 import { Boxes, Check, LayoutGrid, Minus, Package, Paintbrush, Plus, Ruler, X } from 'lucide-react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { type FormEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Vector3 } from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { BASE_MODELS, type BaseModel, POC_PRICES_BYN } from '@/lib/base-models'
+import { BASE_MODELS, type BaseModel, windowPriceByn } from '@/lib/base-models'
+import {
+  applyCatalogPrices,
+  catalogPricesSyncedAt,
+  catalogPricesVersion,
+  subscribeCatalogPrices,
+} from '@/lib/catalog-prices'
 import {
   addClientModule,
   addClientWindow,
@@ -57,6 +63,22 @@ import {
 import { cn } from '@/lib/utils'
 
 const AUTOSAVE_DEBOUNCE_MS = 800
+
+/**
+ * Re-render on catalog price changes (the once-per-load `/api/catalog` fetch).
+ * The returned version also invalidates `useMemo(pocStats)` caches — prices
+ * live outside the scene store, so `nodes` alone can't see them change.
+ */
+function useCatalogPricesVersion(): number {
+  return useSyncExternalStore(subscribeCatalogPrices, catalogPricesVersion, catalogPricesVersion)
+}
+
+/** ISO sync timestamp → «дд.мм.гггг» for the offer summary. */
+function formatSyncDateRu(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return `${String(date.getDate()).padStart(2, '0')}.${String(date.getMonth() + 1).padStart(2, '0')}.${date.getFullYear()}`
+}
 
 function formatNumber(value: number): string {
   return value.toLocaleString('ru-RU', { maximumFractionDigits: 1 })
@@ -208,6 +230,32 @@ export function ClientMode() {
     setLoaded(true)
   }, [])
 
+  // Mirrored StroyPilot prices — fetched once per page load; on any failure
+  // the registry keeps its fallback constants and the configurator still works.
+  useEffect(() => {
+    let cancelled = false
+    fetch('/api/catalog')
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { syncedAt?: unknown; items?: unknown } | null) => {
+        if (cancelled || !data) return
+        if (typeof data.syncedAt !== 'string' || !Array.isArray(data.items)) return
+        applyCatalogPrices(
+          data.items.filter(
+            (item): item is { code: string; salePriceByn: number } =>
+              typeof item === 'object' &&
+              item !== null &&
+              typeof (item as { code?: unknown }).code === 'string' &&
+              typeof (item as { salePriceByn?: unknown }).salePriceByn === 'number',
+          ),
+          data.syncedAt,
+        )
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   useEffect(() => {
     if (!loaded) return
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -238,7 +286,9 @@ export function ClientMode() {
   }, [loaded])
 
   const nodes = useScene((s) => s.nodes)
-  const stats = useMemo(() => pocStats(nodes), [nodes])
+  const priceVersion = useCatalogPricesVersion()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: priceVersion invalidates the price part of pocStats — prices live outside the scene store.
+  const stats = useMemo(() => pocStats(nodes), [nodes, priceVersion])
   const areaM2 = useMemo(() => clientAreaM2(nodes), [nodes])
   const activePanel = useClientMode((s) => s.activePanel)
   const togglePanel = useClientMode((s) => s.togglePanel)
@@ -628,7 +678,7 @@ function LayoutPanel() {
         type="button"
       >
         <Plus className="h-4 w-4" />
-        Окно · {WALL_SIDE_LABELS[side].toLowerCase()} (+{POC_PRICES_BYN.window} BYN)
+        Окно · {WALL_SIDE_LABELS[side].toLowerCase()} (+{windowPriceByn()} BYN)
       </button>
 
       {windows.length > 0 && (
@@ -791,8 +841,11 @@ function OfferModal({ onClose }: { onClose: () => void }) {
   const [sending, setSending] = useState(false)
   const [done, setDone] = useState<{ id: string | null; kpUrl: string | null } | null>(null)
   const nodes = useScene((s) => s.nodes)
-  const stats = useMemo(() => pocStats(nodes), [nodes])
+  const priceVersion = useCatalogPricesVersion()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: priceVersion invalidates the price part of pocStats — prices live outside the scene store.
+  const stats = useMemo(() => pocStats(nodes), [nodes, priceVersion])
   const areaM2 = useMemo(() => clientAreaM2(nodes), [nodes])
+  const pricesSyncedAt = catalogPricesSyncedAt()
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -891,6 +944,14 @@ function OfferModal({ onClose }: { onClose: () => void }) {
                   <p className="font-bold text-lg text-primary">
                     от {stats.priceByn.toLocaleString('ru-RU')} BYN
                   </p>
+                  {pricesSyncedAt && (
+                    <p
+                      className="mt-1 text-[11px] text-muted-foreground"
+                      data-testid="client-offer-prices-date"
+                    >
+                      Цены от {formatSyncDateRu(pricesSyncedAt)}
+                    </p>
+                  )}
                 </div>
               </div>
               <form className="flex flex-col gap-3" onSubmit={handleSubmit}>

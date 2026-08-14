@@ -15,7 +15,8 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import PDFDocument from 'pdfkit/js/pdfkit.standalone.js'
-import { modulePriceByn, POC_PRICES_BYN } from './base-models'
+import { modulePriceByn, windowPriceByn } from './base-models'
+import { applyCatalogMirrorPrices } from './catalog-mirror'
 import { equipmentPackageById } from './equipment-packages'
 
 /** Wire shape of a poc-1 offer config, as validated by the offers API. */
@@ -71,6 +72,9 @@ export function kpPdfPath(offerId: string): string {
 export function recomputeOfferPriceByn(
   config: OfferKpConfig,
 ): { priceByn: number; areaM2: number } | null {
+  // Server-side pricing reads the catalog mirror directly (mtime-cached), so
+  // a fresh `pull-catalog` run prices new offers without a server restart.
+  applyCatalogMirrorPrices()
   let modulesPriceByn = 0
   let areaM2 = 0
   for (const module of config.modules) {
@@ -85,7 +89,7 @@ export function recomputeOfferPriceByn(
   const windows = config.openings.filter((opening) => opening.type === 'window').length
   const packagePriceByn = Math.round(equipmentPackageById(config.package).pricePerM2 * areaM2)
   return {
-    priceByn: modulesPriceByn + windows * POC_PRICES_BYN.window + packagePriceByn,
+    priceByn: modulesPriceByn + windows * windowPriceByn() + packagePriceByn,
     areaM2,
   }
 }
@@ -218,7 +222,7 @@ export async function renderOfferKpPdf(offer: OfferKpInput): Promise<Buffer> {
       doc,
       `Окно ${index + 1} — ${WALL_SIDE_LABELS_RU[opening.wall]}`,
       `${formatM(opening.width)} × ${formatM(opening.height)} м · модуль ${moduleNo ?? '—'} · позиция ${formatM(opening.positionX)} м`,
-      formatByn(POC_PRICES_BYN.window),
+      formatByn(windowPriceByn()),
     )
   })
 

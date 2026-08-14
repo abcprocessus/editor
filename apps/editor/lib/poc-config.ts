@@ -1,5 +1,5 @@
 import { type AnyNode, type AnyNodeId, useScene, type WallNode, WindowNode } from '@pascal-app/core'
-import { modulePriceByn, POC_PRICES_BYN } from './base-models'
+import { modulePriceByn, windowPriceByn } from './base-models'
 import {
   DEFAULT_EQUIPMENT_PACKAGE,
   type EquipmentPackageId,
@@ -195,7 +195,7 @@ export function pocStats(nodes: Record<AnyNodeId, AnyNode>): {
     windows,
     areaM2,
     packageId,
-    priceByn: modulesPriceByn + windows * POC_PRICES_BYN.window + packagePriceByn,
+    priceByn: modulesPriceByn + windows * windowPriceByn() + packagePriceByn,
   }
 }
 
